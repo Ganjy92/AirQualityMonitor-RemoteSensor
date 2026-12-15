@@ -16,9 +16,10 @@ namespace secrets {
 constexpr const char* kWifiSsid = "YOUR_WIFI_SSID";
 constexpr const char* kWifiPassword = "YOUR_WIFI_PASSWORD";
 
-// AirMonitor address. Use the IP address: the ESP8266 cannot resolve
-// "airmonitor.local" names (give AirMonitor a fixed IP / DHCP reservation).
-constexpr const char* kServerHost = "192.168.1.100";
+// Optional: AirMonitor is found automatically through mDNS (see
+// serverMdnsName in AppConfig.h). kServerHost is used only when mDNS finds
+// nothing: an IP address or a name of the local DNS (not ".local"), or "".
+constexpr const char* kServerHost = "";
 constexpr uint16_t kServerPort = 80;
 
 // Same value as AIRMONITOR_REMOTE_API_KEY on AirMonitor, "" if not used.

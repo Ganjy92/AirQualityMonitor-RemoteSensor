@@ -46,7 +46,8 @@ src/
     services/           DTOs of the AirMonitor remote API (the contract)
     business/           IBusiness + Business (measure/send cycle, retries),
                         ports ISurfaceSensor and IRemoteClient, business model
-  client/               HttpRemoteClient (IRemoteClient over HTTP) and JsonMapper
+  client/               HttpRemoteClient (IRemoteClient over HTTP), JsonMapper,
+                        ServerLocator (finds AirMonitor through mDNS)
   sensors/              Sensor drivers (today: MockSurfaceSensor)
   platform/             Wi-Fi connection, logging
 test/test_native/       Unit tests of business and JSON mapper, run on the host
@@ -68,8 +69,10 @@ The business layer has no Arduino, HTTP or JSON dependency: it talks to the sens
 
 1. Copy `include/Secrets.example.h` to `include/Secrets.h` and fill in:
    - `kWifiSsid` / `kWifiPassword`
-   - `kServerHost`: AirMonitor's **IP address** (the ESP8266 can't resolve `.local` names:
-     give AirMonitor a DHCP reservation)
+   - `kServerHost` (optional): fallback address used only when mDNS can't find AirMonitor,
+     an IP or a local DNS name (not `.local`), or `""`. AirMonitor is normally found
+     automatically through mDNS by its hostname (`serverMdnsName` in `AppConfig.h`,
+     default `airmonitor`, the same as `kHostname` on AirMonitor)
    - `kApiKey`: the same value as `AIRMONITOR_REMOTE_API_KEY` on AirMonitor, or `""`
 2. Build and flash:
 

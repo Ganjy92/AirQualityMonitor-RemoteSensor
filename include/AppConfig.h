@@ -29,7 +29,12 @@ struct AppConfig {
     const char* ssid = secrets::kWifiSsid;
     const char* password = secrets::kWifiPassword;
 
-    // AirMonitor remote sensor API
+    // AirMonitor remote sensor API.
+    // AirMonitor is found through mDNS by its hostname (kHostname in its
+    // Secrets.h, advertised as http://<name>.local). "" disables mDNS.
+    const char* serverMdnsName = "airmonitor";
+    uint16_t mdnsQueryTimeoutMs = 1000;
+    // Optional fallback when mDNS finds nothing: IP or DNS name ("" = none).
     const char* serverHost = secrets::kServerHost;
     uint16_t serverPort = secrets::kServerPort;
     const char* serverPath = "/api/v1/remote";

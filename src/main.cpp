@@ -14,6 +14,7 @@
 
 #include "AppConfig.h"
 #include "client/HttpRemoteClient.h"
+#include "client/ServerLocator.h"
 #include "domain/business/Business.h"
 #include "platform/Log.h"
 #include "platform/WifiConnection.h"
@@ -34,7 +35,8 @@ MockSurfaceSensor gSensor(gConfig.mockMinC, gConfig.mockMaxC);
 #endif
 
 WifiConnection gWifi;
-client::HttpRemoteClient gClient(gConfig);
+client::ServerLocator gLocator(gConfig);
+client::HttpRemoteClient gClient(gConfig, gLocator);
 domain::business::Business gBusiness(gConfig, gSensor, gClient);
 
 const char* toString(RemotePostStatus s) {
@@ -81,12 +83,18 @@ void setup() {
     }
 
     gWifi.begin(gConfig.hostname, gConfig.ssid, gConfig.password);
-    LOG_INFO("Invio a http://%s:%u%s ogni %lus", gConfig.serverHost, (unsigned)gConfig.serverPort,
-             gConfig.serverPath, (unsigned long)gConfig.sendIntervalSeconds);
+    if (gConfig.serverMdnsName[0] != '\0') {
+        LOG_INFO("Invio a http://%s.local%s ogni %lus (riserva: %s)", gConfig.serverMdnsName, gConfig.serverPath,
+                 (unsigned long)gConfig.sendIntervalSeconds, gConfig.serverHost[0] != '\0' ? gConfig.serverHost : "nessuna");
+    } else {
+        LOG_INFO("Invio a http://%s:%u%s ogni %lus", gConfig.serverHost, (unsigned)gConfig.serverPort,
+                 gConfig.serverPath, (unsigned long)gConfig.sendIntervalSeconds);
+    }
 }
 
 void loop() {
     gWifi.update();
+    gLocator.update();
 
     // The only purpose of the device is to send: the cycle runs only while
     // connected. After a disconnection the overdue cycle runs immediately.

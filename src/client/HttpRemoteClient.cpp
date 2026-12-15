@@ -25,8 +25,8 @@ dto::RemotePostResultDto failure(dto::RemotePostStatus status, int code, const c
 } // namespace
 
 dto::RemotePostResultDto HttpRemoteClient::send(const dto::RemotePostRequestDto& request) {
-    if (mConfig.serverHost == nullptr || mConfig.serverHost[0] == '\0') {
-        return failure(dto::RemotePostStatus::NotConfigured, 0, "server not configured (Secrets.h)");
+    if (!mLocator.isConfigured()) {
+        return failure(dto::RemotePostStatus::NotConfigured, 0, "server not configured (AppConfig.h)");
     }
     if (WiFi.status() != WL_CONNECTED) {
         return failure(dto::RemotePostStatus::NetworkError, 0, "Wi-Fi not connected");
@@ -38,10 +38,15 @@ dto::RemotePostResultDto HttpRemoteClient::send(const dto::RemotePostRequestDto&
         return failure(dto::RemotePostStatus::Rejected, 0, "request too large");
     }
 
+    const ServerLocator::Target target = mLocator.locate();
+    if (!target.found) {
+        return failure(dto::RemotePostStatus::NetworkError, 0, "server not found (mDNS)");
+    }
+
     WiFiClient tcp;
     HTTPClient http;
     http.setTimeout(mConfig.httpTimeoutMs);
-    if (!http.begin(tcp, mConfig.serverHost, mConfig.serverPort, mConfig.serverPath)) {
+    if (!http.begin(tcp, target.host, target.port, mConfig.serverPath)) {
         return failure(dto::RemotePostStatus::NetworkError, 0, "invalid server address");
     }
     http.addHeader("Content-Type", "application/json");
@@ -52,8 +57,10 @@ dto::RemotePostResultDto HttpRemoteClient::send(const dto::RemotePostRequestDto&
     const int code = http.POST((uint8_t*)body, len);
     if (code <= 0) {
         // Connection refused, timeout, ...: transient, retried by the business.
+        // The server may have a new address: look it up again next time.
         const String reason = HTTPClient::errorToString(code);
         http.end();
+        mLocator.invalidate();
         return failure(dto::RemotePostStatus::NetworkError, code, reason.c_str());
     }
 
