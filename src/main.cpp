@@ -29,6 +29,7 @@
 #include "provisioning/Credentials.h"
 #include "provisioning/ResetButton.h"
 #include "provisioning/SetupPortal.h"
+#include "provisioning/StatusLed.h"
 #include "sensors/MockSurfaceSensor.h"
 
 using namespace surfacesensor;
@@ -54,6 +55,7 @@ domain::business::Business gBusiness(gConfig, gSensor, gClient);
 provisioning::Credentials gCredentials;
 provisioning::CredentialStore gCredentialStore;
 provisioning::ResetButton gResetButton(gConfig.resetButtonPin, gConfig.resetHoldMs);
+provisioning::StatusLed gStatusLed(gConfig.statusLedPin, gConfig.statusLedActiveLow);
 provisioning::SetupPortal* gPortal = nullptr; // created only in setup mode
 
 // Points the configuration to the stored credentials.
@@ -156,12 +158,17 @@ void loop() {
         }
     }
 
-    // Reset button: held for 5 s erases the credentials.
+    // Reset button: held for 5 s erases the credentials; the LED blinks
+    // 5 times to confirm, then the sensor restarts once it is released.
     if (gResetButton.update(now)) {
-        LOG_WARN("Tasto reset tenuto premuto: cancello le credenziali e riavvio in modalita' configurazione");
-        gCredentialStore.clear();
-        delay(100);
-        ESP.restart();
+        LOG_WARN("Tasto reset tenuto premuto: cancello le credenziali");
+        if (gCredentialStore.clear()) {
+            gStatusLed.blink(5);
+            LOG_WARN("Credenziali cancellate: rilascia il tasto, riavvio in modalita' configurazione");
+            gResetButton.waitForRelease(10000);
+            delay(100);
+            ESP.restart();
+        }
     }
 
     delay(10); // nothing else to do: let the Wi-Fi stack run

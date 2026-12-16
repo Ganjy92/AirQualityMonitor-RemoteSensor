@@ -37,6 +37,10 @@ h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--li
 .msg.warn{border:1px solid var(--warn);color:var(--warn)}
 .msg.err{border:1px solid var(--err);color:var(--err)}
 .bad{border-color:var(--err)}
+.adv-toggle{display:flex;align-items:center;gap:8px;width:100%;margin-top:18px;padding:8px 0;border:0;border-radius:0;color:var(--muted);text-align:left}
+.adv-toggle .chev{display:inline-block;transition:transform .15s}
+.adv-toggle[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.adv[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -59,14 +63,17 @@ h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--li
 </div>
 
 <h2>AirMonitor</h2>
-<label for="server">Indirizzo AirMonitor <span class="hint">(hostname, es. airmonitor, oppure IP)</span></label>
-<input id="server" name="server" maxlength="63" required spellcheck="false" autocapitalize="off">
-
 <label for="deviceId">ID dispositivo <span class="hint">(come appare su AirMonitor)</span></label>
 <input id="deviceId" name="deviceId" maxlength="23" required spellcheck="false" autocapitalize="off">
 
+<button type="button" class="adv-toggle" id="advToggle" aria-expanded="false" aria-controls="adv"><span class="chev">&#9656;</span> Opzioni avanzate</button>
+<div class="adv" id="adv" hidden>
+<label for="server">Indirizzo AirMonitor <span class="hint">(predefinito airmonitor, oppure un IP)</span></label>
+<input id="server" name="server" maxlength="63" required spellcheck="false" autocapitalize="off">
+
 <label for="apiKey">API key <span class="hint">(la stessa impostata su AirMonitor, vuota se non usata)</span></label>
 <input id="apiKey" name="apiKey" maxlength="64" spellcheck="false" autocapitalize="off">
+</div>
 
 <button class="primary" id="go" type="submit">Verifica e salva</button>
 <div class="msg" id="msg" role="status"></div>
@@ -77,6 +84,12 @@ h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--li
 var $=function(id){return document.getElementById(id)};
 var f=$('f'),msg=$('msg'),go=$('go');
 var FIELDS=['ssid','password','server','deviceId','apiKey'];
+var ADVANCED=['server','apiKey'];
+
+// Advanced options: hidden until the arrow is pressed.
+var advBtn=$('advToggle'),adv=$('adv');
+function setAdv(open){adv.hidden=!open;advBtn.setAttribute('aria-expanded',open?'true':'false');}
+advBtn.onclick=function(){setAdv(adv.hidden)};
 
 function show(kind,lines){
   msg.className='msg show '+kind;
@@ -88,7 +101,7 @@ function show(kind,lines){
 }
 function mark(field){
   FIELDS.forEach(function(k){$(k).classList.toggle('bad',k===field)});
-  if(field)$(field).focus();
+  if(field){if(ADVANCED.indexOf(field)>=0)setAdv(true);$(field).focus();}
 }
 function api(path,opts){
   return fetch(path,opts).then(function(r){

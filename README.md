@@ -100,10 +100,11 @@ access point **`surface-sensor-setup`** (password `kApPassword`, default `surfac
    or `http://surface-sensor.local/login`.
 3. Fill in:
    - **Rete Wi-Fi** / **Password**: your home network (pick it from the scan list), 2.4 GHz only;
-   - **Indirizzo AirMonitor**: its hostname (default `airmonitor`, found through mDNS as
-     `airmonitor.local`), an IP address or a name of your local DNS;
    - **ID dispositivo**: the id shown on AirMonitor (default `muro-surface`);
-   - **API key**: the same one set on AirMonitor, empty if not used.
+   - under **Opzioni avanzate** (press the arrow), only if the defaults don't fit:
+     - **Indirizzo AirMonitor**: its hostname (default `airmonitor`, found through mDNS as
+       `airmonitor.local`), an IP address or a name of your local DNS;
+     - **API key**: the same one set on AirMonitor, empty if not used.
 4. Press **Verifica e salva**. The sensor joins your network while keeping the access point up:
    - Wi-Fi works: it also looks for AirMonitor and shows the result. The settings are saved,
      the sensor restarts, turns the access point off and starts sending. If AirMonitor wasn't
@@ -120,7 +121,9 @@ are removed only by the reset button or a full flash erase (`pio run -t erase`).
 ### Reset the settings
 
 Hold the **FLASH/BOOT** button (GPIO0) for **5 seconds** while the sensor is running: the settings
-are erased and the sensor restarts with the setup access point. A shorter press does nothing.
+are erased, the on-board LED (GPIO2) **blinks 5 times** to confirm, and the sensor restarts with
+the setup access point as soon as you release the button. A shorter press does nothing. The LED
+pin is `statusLedPin` in `AppConfig.h`.
 
 - Don't hold it while powering on or pressing RST: GPIO0 low at boot starts the flash bootloader.
 - The RST button can't be used: while it's pressed the chip is held in reset.
