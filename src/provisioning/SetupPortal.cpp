@@ -16,12 +16,7 @@ namespace surfacesensor::provisioning {
 namespace {
 
 constexpr size_t kMaxBody = 1024;
-constexpr size_t kMaxNetworks = 20;
-
-const char* stateName(uint8_t s) {
-    static const char* const names[] = {"idle", "testing", "saved", "failed"};
-    return s < 4 ? names[s] : "idle";
-}
+constexpr size_t kMaxNetworks = 25;
 
 } // namespace
 
@@ -32,6 +27,8 @@ void SetupPortal::begin() {
     snprintf(mApName, sizeof(mApName), "%s-setup", mOptions.hostname);
 
     WiFi.persistent(false); // the SDK must not keep its own copy of the credentials
+    // AP + station: the station is needed only for the network scan, it
+    // never connects, so the access point keeps its channel.
     WiFi.mode(WIFI_AP_STA);
     WiFi.disconnect(); // drop an SDK auto-connect with credentials of an older firmware
     WiFi.setAutoReconnect(false);
@@ -58,13 +55,16 @@ void SetupPortal::begin() {
     });
     mServer.on("/api/v1/setup/info", HTTP_GET, [this]() { handleInfo(); });
     mServer.on("/api/v1/setup/networks", HTTP_GET, [this]() { handleNetworks(); });
-    mServer.on("/api/v1/setup/connect", HTTP_POST, [this]() { handleConnect(); });
-    mServer.on("/api/v1/setup/status", HTTP_GET, [this]() { handleStatus(); });
+    mServer.on("/api/v1/setup/save", HTTP_POST, [this]() { handleSave(); });
     mServer.onNotFound([this]() { handleNotFound(); });
     mServer.begin();
 
     WiFi.scanNetworks(true); // ready when the page asks for it
 
+    if (mOptions.previous != nullptr && mOptions.previous->lastError[0] != '\0') {
+        LOG_WARN("Setup: la connessione a '%s' non e' riuscita (%s)", mOptions.previous->ssid,
+                 mOptions.previous->lastError);
+    }
     LOG_WARN("MODALITA' CONFIGURAZIONE: collegati alla rete '%s'%s e apri http://%s/login "
              "(o http://%s.local/login)",
              mApName, secured ? " (password: kApPassword in Secrets.h)" : "", apIp.toString().c_str(),
@@ -76,63 +76,11 @@ void SetupPortal::update(uint32_t nowMs) {
     mServer.handleClient();
     MDNS.update();
 
-    if (mState == State::Testing) {
-        updateTest(nowMs);
-    } else if (mState == State::Saved && (int32_t)(nowMs - mRestartAtMs) >= 0) {
-        LOG_INFO("Setup completato: riavvio");
+    if (mSaved && (int32_t)(nowMs - mRestartAtMs) >= 0) {
+        LOG_INFO("Setup: riavvio per collegarsi alla rete");
         delay(100);
         ESP.restart();
     }
-}
-
-// ---------------------------------------------------------------- connection test
-
-void SetupPortal::updateTest(uint32_t nowMs) {
-    const wl_status_t status = WiFi.status();
-
-    if (status == WL_CONNECTED) {
-        strncpy(mIp, WiFi.localIP().toString().c_str(), sizeof(mIp) - 1);
-        LOG_INFO("Setup: connesso a '%s' (IP %s)", mPending.ssid, mIp);
-
-        // Wi-Fi works: check AirMonitor too. Only informative, it may be off.
-        mServerOk = client::ServerLocator::probe(mPending.server, mOptions.serverPort, mOptions.probeTimeoutMs,
-                                                 mOptions.hostname, mNote, sizeof(mNote));
-        LOG_INFO("Setup: %s", mNote);
-
-        if (!mStore.save(mPending)) {
-            WiFi.disconnect();
-            fail("connessione riuscita ma salvataggio in flash fallito: riprova");
-            return;
-        }
-        memset(mPending.password, 0, sizeof(mPending.password));
-        memset(mPending.apiKey, 0, sizeof(mPending.apiKey));
-        mState = State::Saved;
-        mRestartAtMs = millis() + mOptions.restartDelayMs; // the probe may have taken a while
-        return;
-    }
-
-    if (status == WL_WRONG_PASSWORD) {
-        fail("password errata");
-        return;
-    }
-    if ((uint32_t)(nowMs - mTestStartMs) < mOptions.connectTimeoutMs) {
-        return;
-    }
-    switch (status) {
-        case WL_NO_SSID_AVAIL: fail("rete non trovata: controlla il nome e che sia a 2,4 GHz"); break;
-        case WL_CONNECT_FAILED: fail("connessione rifiutata: controlla la password"); break;
-        default: fail("nessuna risposta dalla rete entro il tempo limite"); break;
-    }
-}
-
-void SetupPortal::fail(const char* reason) {
-    WiFi.disconnect(); // station only: the access point stays up
-    strncpy(mError, reason, sizeof(mError) - 1);
-    mError[sizeof(mError) - 1] = '\0';
-    memset(mPending.password, 0, sizeof(mPending.password));
-    memset(mPending.apiKey, 0, sizeof(mPending.apiKey));
-    mState = State::Failed;
-    LOG_WARN("Setup: connessione a '%s' fallita: %s", mPending.ssid, reason);
 }
 
 // ---------------------------------------------------------------- routes
@@ -158,9 +106,16 @@ void SetupPortal::handleLogin() {
 
 void SetupPortal::handleInfo() {
     JsonDocument doc;
-    doc["deviceId"] = mOptions.defaultDeviceId;
-    doc["server"] = mOptions.defaultServer;
+    const Credentials* p = mOptions.previous;
     doc["apName"] = mApName;
+    doc["deviceId"] = p != nullptr ? p->deviceId : mOptions.defaultDeviceId;
+    doc["server"] = p != nullptr ? p->server : mOptions.defaultServer;
+    if (p != nullptr) {
+        // Never the Wi-Fi password: it has to be typed again.
+        doc["ssid"] = p->ssid;
+        doc["apiKey"] = p->apiKey;
+        doc["lastError"] = p->lastError;
+    }
     String body;
     serializeJson(doc, body);
     sendJson(body);
@@ -175,12 +130,8 @@ void SetupPortal::handleNetworks() {
         return;
     }
     if (n < 0 || refresh) {
-        // No results yet, or a new scan asked. Not during the connection
-        // test: scanning would disturb it.
-        if (mState != State::Testing) {
-            WiFi.scanDelete();
-            WiFi.scanNetworks(true);
-        }
+        WiFi.scanDelete();
+        WiFi.scanNetworks(true);
         sendJson("{\"scanning\":true}");
         return;
     }
@@ -191,8 +142,10 @@ void SetupPortal::handleNetworks() {
         const String ssid = WiFi.SSID(i);
         if (ssid.length() == 0) continue; // hidden network
         bool duplicate = false;
-        for (int j = 0; j < i; ++j) {
-            if (WiFi.SSID(j) == ssid && WiFi.RSSI(j) >= WiFi.RSSI(i)) {
+        for (int j = 0; j < n; ++j) {
+            // Same name on several access points: keep the strongest only.
+            if (j != i && WiFi.SSID(j) == ssid &&
+                (WiFi.RSSI(j) > WiFi.RSSI(i) || (WiFi.RSSI(j) == WiFi.RSSI(i) && j < i))) {
                 duplicate = true;
                 break;
             }
@@ -208,9 +161,9 @@ void SetupPortal::handleNetworks() {
     sendJson(body);
 }
 
-void SetupPortal::handleConnect() {
-    if (mState == State::Testing || mState == State::Saved) {
-        sendError(409, "verifica gia' in corso");
+void SetupPortal::handleSave() {
+    if (mSaved) {
+        sendJson("{\"state\":\"saved\"}");
         return;
     }
     if (!mServer.hasArg("plain") || mServer.arg("plain").length() > kMaxBody) {
@@ -226,38 +179,19 @@ void SetupPortal::handleConnect() {
         sendError(400, error, field);
         return;
     }
-
-    mPending = c;
-    mError[0] = '\0';
-    mNote[0] = '\0';
-    mIp[0] = '\0';
-    mServerOk = false;
-    mState = State::Testing;
-    mTestStartMs = millis();
-
-    WiFi.scanDelete();
-    WiFi.begin(mPending.ssid, mPending.password[0] != '\0' ? mPending.password : nullptr);
-    LOG_INFO("Setup: verifica della connessione a '%s'...", mPending.ssid);
-
-    sendJson("{\"state\":\"testing\"}", 202);
-}
-
-void SetupPortal::handleStatus() {
-    JsonDocument doc;
-    doc["state"] = stateName((uint8_t)mState);
-    if (mState != State::Idle) {
-        doc["ssid"] = mPending.ssid;
-        doc["deviceId"] = mPending.deviceId;
+    c.status = Credentials::Status::Pending; // confirmed by the first connection
+    c.lastError[0] = '\0';
+    if (!mStore.save(c)) {
+        sendError(500, "salvataggio in flash fallito: riprova");
+        return;
     }
-    if (mState == State::Saved) {
-        doc["ip"] = mIp;
-        doc["serverOk"] = mServerOk;
-        doc["note"] = mNote;
-    }
-    if (mState == State::Failed) doc["error"] = mError;
-    String body;
-    serializeJson(doc, body);
-    sendJson(body);
+    memset(c.password, 0, sizeof(c.password));
+    memset(c.apiKey, 0, sizeof(c.apiKey));
+
+    LOG_INFO("Setup: credenziali per '%s' salvate, riavvio", c.ssid);
+    mSaved = true;
+    mRestartAtMs = millis() + mOptions.restartDelayMs;
+    sendJson("{\"state\":\"saved\"}");
 }
 
 void SetupPortal::handleNotFound() {

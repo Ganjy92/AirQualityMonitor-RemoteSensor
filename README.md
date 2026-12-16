@@ -99,21 +99,26 @@ access point **`surface-sensor-setup`** (password `kApPassword`, default `surfac
 2. The setup page opens by itself (captive portal). Otherwise open `http://192.168.4.1/login`
    or `http://surface-sensor.local/login`.
 3. Fill in:
-   - **Rete Wi-Fi** / **Password**: your home network (pick it from the scan list), 2.4 GHz only;
+   - **Rete Wi-Fi** / **Password**: tap your home network in the list (strongest first, with
+     signal and lock icons; **Aggiorna** scans again, hidden networks can be typed below), 2.4 GHz only;
    - **ID dispositivo**: the id shown on AirMonitor (default `muro-surface`);
    - under **Opzioni avanzate** (press the arrow), only if the defaults don't fit:
      - **Indirizzo AirMonitor**: its hostname (default `airmonitor`, found through mDNS as
        `airmonitor.local`), an IP address or a name of your local DNS;
      - **API key**: the same one set on AirMonitor, empty if not used.
-4. Press **Verifica e salva**. The sensor joins your network while keeping the access point up:
-   - Wi-Fi works: it also looks for AirMonitor and shows the result. The settings are saved,
-     the sensor restarts, turns the access point off and starts sending. If AirMonitor wasn't
-     found (for example because it's off), the settings are saved anyway and the sensor keeps
-     retrying;
-   - Wi-Fi fails: the page shows why (wrong password, network not found, ...) and nothing is saved.
+4. Press **Salva e collega**. The sensor saves the settings, restarts, turns the access point off,
+   joins your network and starts sending. If AirMonitor can't be reached (e.g. it's off), the
+   sensor keeps retrying.
 
-When the sensor joins your router, the access point may move to the router's channel: the phone
-can drop off for a few seconds while the page keeps retrying.
+There is no connection test from the setup page: when the ESP8266 joins the router, its access
+point moves to the router's channel and the phone drops off, so the result couldn't reach the page.
+The first real connection decides instead:
+
+- new credentials that never connected must succeed within **30 s** (`firstConnectTimeoutMs`), or
+  at once fail on a wrong password: then the sensor goes back to the setup access point by itself, and
+  the page shows the reason with the values already filled in (type the Wi-Fi password again);
+- once they have connected, the credentials are confirmed for good: if the router is off later
+  (e.g. a power cut), the sensor keeps retrying and never falls back to the setup page.
 
 The settings are kept as JSON in the ESP8266 **EEPROM sector**: they survive firmware uploads and
 are removed only by the reset button or a full flash erase (`pio run -t erase`).

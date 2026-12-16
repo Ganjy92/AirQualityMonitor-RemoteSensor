@@ -47,7 +47,10 @@ struct AppConfig {
 
     // Setup access point "<hostname>-setup" (first boot / after a reset).
     const char* apPassword = secrets::kApPassword; // >= 8 chars, otherwise open
-    uint32_t setupConnectTimeoutMs = 20000;
+    // New credentials must connect within this time, otherwise the sensor
+    // goes back to the setup access point with the reason. Credentials that
+    // already worked once are never discarded.
+    uint32_t firstConnectTimeoutMs = 30000;
 
     // Credentials reset: hold this button for resetHoldMs while the sensor
     // runs to erase the credentials and restart into the setup access point.

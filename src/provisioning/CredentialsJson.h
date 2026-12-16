@@ -12,8 +12,9 @@ namespace surfacesensor::provisioning::json {
 //   {"v":1,"ssid":"...","password":"...","deviceId":"muro-surface",
 //    "server":"airmonitor","apiKey":""}
 //
-// "v" is written for the stored copy and ignored when reading. Missing
-// fields read as "". Depends only on ArduinoJson: unit tested on the host.
+// The stored copy also has "v" (format version, ignored when reading),
+// "status" ("ok", "pending", "failed"; missing = "ok") and "error" (why the
+// first connection failed). Missing fields read as "". Depends only on ArduinoJson: unit tested on the host.
 
 constexpr int kFormatVersion = 1;
 

@@ -17,7 +17,7 @@ namespace surfacesensor::provisioning {
 // "no credentials" (the sensor then starts the setup access point).
 class CredentialStore {
   public:
-    static constexpr size_t kSize = 512; // bytes of EEPROM used
+    static constexpr size_t kSize = 1024; // bytes of EEPROM used
 
     bool load(Credentials& out);
     bool save(const Credentials& in);

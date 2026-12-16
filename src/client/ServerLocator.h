@@ -36,12 +36,6 @@ class ServerLocator {
     // Call every loop (keeps the mDNS responder running).
     void update();
 
-    // Setup page check, with Wi-Fi connected: is AirMonitor reachable at
-    // `server`? Writes a short message for the page into `note`.
-    // `hostname` starts mDNS if needed.
-    static bool probe(const char* server, uint16_t defaultPort, uint16_t timeoutMs, const char* hostname,
-                      char* note, size_t noteSize);
-
     // Starts the mDNS responder once (shared by the whole firmware).
     static bool startMdns(const char* hostname);
 

@@ -18,6 +18,7 @@
 // for 5 s erases the credentials and restarts into the setup access point.
 
 #include <Arduino.h>
+#include <ESP8266WiFi.h>
 
 #include "AppConfig.h"
 #include "client/HttpRemoteClient.h"
@@ -27,6 +28,7 @@
 #include "platform/WifiConnection.h"
 #include "provisioning/CredentialStore.h"
 #include "provisioning/Credentials.h"
+#include "provisioning/PendingConnection.h"
 #include "provisioning/ResetButton.h"
 #include "provisioning/SetupPortal.h"
 #include "provisioning/StatusLed.h"
@@ -57,6 +59,9 @@ provisioning::CredentialStore gCredentialStore;
 provisioning::ResetButton gResetButton(gConfig.resetButtonPin, gConfig.resetHoldMs);
 provisioning::StatusLed gStatusLed(gConfig.statusLedPin, gConfig.statusLedActiveLow);
 provisioning::SetupPortal* gPortal = nullptr; // created only in setup mode
+// Watches the first connection of credentials just saved from the setup page.
+provisioning::PendingConnection gPendingConnection(gConfig.firstConnectTimeoutMs);
+bool gCredentialsPending = false;
 
 // Points the configuration to the stored credentials.
 void applyCredentials(const provisioning::Credentials& c) {
@@ -67,17 +72,51 @@ void applyCredentials(const provisioning::Credentials& c) {
     gConfig.deviceId = c.deviceId;
 }
 
-void startSetupMode() {
+// `previous`: the credentials whose first connection failed (form prefill).
+void startSetupMode(const provisioning::Credentials* previous) {
     provisioning::SetupPortal::Options options;
     options.hostname = gConfig.hostname;
     options.defaultDeviceId = gConfig.deviceId;
     options.defaultServer = gConfig.server;
     options.apPassword = gConfig.apPassword;
-    options.serverPort = gConfig.serverPort;
-    options.connectTimeoutMs = gConfig.setupConnectTimeoutMs;
+    options.previous = previous;
     // Heap, only in setup mode: normal operation does not pay its RAM.
     gPortal = new provisioning::SetupPortal(options, gCredentialStore);
     gPortal->begin();
+}
+
+provisioning::PendingConnection::Link linkState() {
+    using Link = provisioning::PendingConnection::Link;
+    switch (WiFi.status()) {
+        case WL_CONNECTED: return Link::Connected;
+        case WL_WRONG_PASSWORD: return Link::WrongPassword;
+        case WL_NO_SSID_AVAIL: return Link::NoNetwork;
+        case WL_CONNECT_FAILED: return Link::Refused;
+        default: return Link::Connecting;
+    }
+}
+
+// First connection of new credentials: confirm them, or go back to the
+// setup access point (with the reason) when they do not work.
+void checkPendingCredentials(uint32_t now) {
+    using Result = provisioning::PendingConnection::Result;
+    using Status = provisioning::Credentials::Status;
+    const Result r = gPendingConnection.update(linkState(), now);
+    if (r == Result::Confirmed) {
+        gCredentialsPending = false;
+        gCredentials.status = Status::Confirmed;
+        gCredentialStore.save(gCredentials);
+        LOG_INFO("Prima connessione riuscita: credenziali confermate");
+    } else if (r == Result::Failed) {
+        gCredentials.status = Status::Failed;
+        provisioning::copyField(gCredentials.lastError, sizeof(gCredentials.lastError),
+                                gPendingConnection.reason());
+        gCredentialStore.save(gCredentials);
+        LOG_WARN("Connessione a '%s' non riuscita (%s): torno alla configurazione", gCredentials.ssid,
+                 gPendingConnection.reason());
+        delay(100);
+        ESP.restart();
+    }
 }
 
 const char* toString(RemotePostStatus s) {
@@ -117,9 +156,15 @@ void setup() {
     Serial.println();
 
     gResetButton.begin();
-    const bool configured = gCredentialStore.load(gCredentials);
+    // Setup access point without credentials, or when the first connection
+    // of the last saved ones failed.
+    const bool hasCredentials = gCredentialStore.load(gCredentials);
+    const bool lastAttemptFailed =
+        hasCredentials && gCredentials.status == provisioning::Credentials::Status::Failed;
+    const bool configured = hasCredentials && !lastAttemptFailed;
     if (configured) {
         applyCredentials(gCredentials);
+        gCredentialsPending = gCredentials.status == provisioning::Credentials::Status::Pending;
     }
     LOG_INFO("Avvio Remote Surface Sensor v%s (device '%s')", gConfig.firmwareVersion, gConfig.deviceId);
 
@@ -130,11 +175,16 @@ void setup() {
     }
 
     if (!configured) {
-        startSetupMode(); // nothing is sent until the setup is done
+        startSetupMode(lastAttemptFailed ? &gCredentials : nullptr); // nothing is sent until the setup is done
         return;
     }
 
     gWifi.begin(gConfig.hostname, gConfig.ssid, gConfig.password);
+    if (gCredentialsPending) {
+        gPendingConnection.start(millis());
+        LOG_INFO("Prima connessione con le nuove credenziali: %lu s per riuscire",
+                 (unsigned long)(gConfig.firstConnectTimeoutMs / 1000u));
+    }
     LOG_INFO("Invio ad AirMonitor '%s'%s ogni %lus", gConfig.server, gConfig.serverPath,
              (unsigned long)gConfig.sendIntervalSeconds);
 }
@@ -147,6 +197,9 @@ void loop() {
     } else {
         gWifi.update();
         gLocator.update();
+        if (gCredentialsPending) {
+            checkPendingCredentials(now);
+        }
 
         // The only purpose of the device is to send: the cycle runs only while
         // connected. After a disconnection the overdue cycle runs immediately.

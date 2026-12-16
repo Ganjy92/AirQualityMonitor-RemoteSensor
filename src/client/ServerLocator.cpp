@@ -2,7 +2,6 @@
 
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
-#include <WiFiClient.h>
 #include <string.h>
 #include <strings.h>
 
@@ -61,31 +60,6 @@ ServerLocator::Target ServerLocator::locate() {
 
 void ServerLocator::update() {
     if (gMdnsStarted) MDNS.update();
-}
-
-bool ServerLocator::probe(const char* server, uint16_t defaultPort, uint16_t timeoutMs, const char* hostname,
-                          char* note, size_t noteSize) {
-    char name[64];
-    if (mdnsName(server, name, sizeof(name))) {
-        IPAddress ip;
-        uint16_t port = 0;
-        if (startMdns(hostname) && queryMdns(name, timeoutMs, defaultPort, ip, port)) {
-            snprintf(note, noteSize, "AirMonitor trovato a %s:%u", ip.toString().c_str(), (unsigned)port);
-            return true;
-        }
-        snprintf(note, noteSize, "AirMonitor (%s.local) non trovato: e' acceso e sulla stessa rete?", name);
-        return false;
-    }
-
-    WiFiClient tcp;
-    tcp.setTimeout(timeoutMs);
-    if (tcp.connect(server, defaultPort)) {
-        tcp.stop();
-        snprintf(note, noteSize, "AirMonitor raggiungibile a %s:%u", server, (unsigned)defaultPort);
-        return true;
-    }
-    snprintf(note, noteSize, "AirMonitor non raggiungibile a %s:%u", server, (unsigned)defaultPort);
-    return false;
 }
 
 bool ServerLocator::startMdns(const char* hostname) {

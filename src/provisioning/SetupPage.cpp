@@ -11,8 +11,8 @@ const char kSetupPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configurazione sensore</title>
 <style>
-:root{color-scheme:light dark;--bg:#f4f6f8;--card:#fff;--fg:#1d2329;--muted:#66707a;--line:#d5dbe1;--accent:#0b72d9;--ok:#1a7f37;--warn:#9a6700;--err:#c62828}
-@media (prefers-color-scheme:dark){:root{--bg:#101418;--card:#1a2027;--fg:#e6eaee;--muted:#9aa4ae;--line:#2e3740;--accent:#4aa3ff;--ok:#4cc26a;--warn:#e3b341;--err:#ff6b6b}}
+:root{color-scheme:light dark;--bg:#f4f6f8;--card:#fff;--fg:#1d2329;--muted:#66707a;--line:#d5dbe1;--accent:#0b72d9;--sel:rgba(11,114,217,.12);--ok:#1a7f37;--err:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#101418;--card:#1a2027;--fg:#e6eaee;--muted:#9aa4ae;--line:#2e3740;--accent:#4aa3ff;--sel:rgba(74,163,255,.16);--ok:#4cc26a;--err:#ff6b6b}}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
 main{max-width:440px;margin:0 auto;padding:24px 16px}
@@ -29,40 +29,50 @@ input:focus{outline:2px solid var(--accent);border-color:transparent}
 button{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
 button.primary{width:100%;margin-top:20px;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 button:disabled{opacity:.55;cursor:default}
-h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line)}
-.msg{margin-top:16px;padding:12px;border-radius:8px;display:none}
-.msg.show{display:block}
-.msg.info{border:1px solid var(--line)}
-.msg.ok{border:1px solid var(--ok);color:var(--ok)}
-.msg.warn{border:1px solid var(--warn);color:var(--warn)}
-.msg.err{border:1px solid var(--err);color:var(--err)}
-.bad{border-color:var(--err)}
+.nets{border:1px solid var(--line);border-radius:8px;max-height:260px;overflow-y:auto}
+.net{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left}
+.net:last-child{border-bottom:0}
+.net.sel{background:var(--sel);font-weight:600}
+.net .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net .lock{font-size:.85rem;color:var(--muted)}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px}
+.bars i{display:block;width:4px;background:var(--line);border-radius:1px}
+.bars i:nth-child(1){height:4px}.bars i:nth-child(2){height:7px}.bars i:nth-child(3){height:10px}.bars i:nth-child(4){height:14px}
+.bars i.on{background:var(--fg)}
+.empty{padding:14px 12px;color:var(--muted)}
+.netbar{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+.netbar button{padding:6px 10px;font-size:.9rem}
 .adv-toggle{display:flex;align-items:center;gap:8px;width:100%;margin-top:18px;padding:8px 0;border:0;border-radius:0;color:var(--muted);text-align:left}
 .adv-toggle .chev{display:inline-block;transition:transform .15s}
 .adv-toggle[aria-expanded="true"] .chev{transform:rotate(90deg)}
 .adv[hidden]{display:none}
+.msg{margin-top:16px;padding:12px;border-radius:8px;display:none}
+.msg.show{display:block}
+.msg.info{border:1px solid var(--line)}
+.msg.ok{border:1px solid var(--ok);color:var(--ok)}
+.msg.err{border:1px solid var(--err);color:var(--err)}
+.banner{margin:0 0 16px}
+.bad{border-color:var(--err)}
+a{color:var(--accent)}
 </style>
 </head>
 <body>
 <main>
 <h1>Configurazione sensore</h1>
-<p class="sub">Collega il sensore alla tua rete Wi-Fi e ad AirMonitor. Le credenziali vengono salvate solo dopo una connessione riuscita; poi il sensore spegne questa rete e lavora sulla rete di casa.</p>
+<p class="sub">Collega il sensore alla tua rete Wi-Fi. Dopo il salvataggio spegne questa rete e lavora sulla rete di casa.</p>
+<div class="msg err banner" id="lastErr" role="alert"></div>
 <form class="card" id="f" autocomplete="off" novalidate>
-<label for="ssid">Rete Wi-Fi</label>
-<div class="row">
-<input id="ssid" name="ssid" list="nets" maxlength="32" required placeholder="Nome della rete">
-<button type="button" id="scan">Cerca</button>
-</div>
-<datalist id="nets"></datalist>
-<div class="hint" id="scanInfo">Ricerca reti in corso...</div>
+<label>Rete Wi-Fi</label>
+<div class="nets" id="nets" role="listbox" aria-label="Reti disponibili"><div class="empty">Ricerca reti in corso...</div></div>
+<div class="netbar"><span class="hint" id="scanInfo"></span><button type="button" id="scan">&#8635; Aggiorna</button></div>
+<input id="ssid" name="ssid" maxlength="32" required placeholder="oppure scrivi il nome (rete nascosta)" style="margin-top:8px">
 
-<label for="password">Password Wi-Fi <span class="hint">(vuota per reti aperte)</span></label>
+<label for="password">Password Wi-Fi <span class="hint" id="pwdHint">(vuota per reti aperte)</span></label>
 <div class="row">
 <input id="password" name="password" type="password" maxlength="63">
 <button type="button" id="show">Mostra</button>
 </div>
 
-<h2>AirMonitor</h2>
 <label for="deviceId">ID dispositivo <span class="hint">(come appare su AirMonitor)</span></label>
 <input id="deviceId" name="deviceId" maxlength="23" required spellcheck="false" autocapitalize="off">
 
@@ -75,7 +85,7 @@ h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--li
 <input id="apiKey" name="apiKey" maxlength="64" spellcheck="false" autocapitalize="off">
 </div>
 
-<button class="primary" id="go" type="submit">Verifica e salva</button>
+<button class="primary" id="go" type="submit">Salva e collega</button>
 <div class="msg" id="msg" role="status"></div>
 </form>
 </main>
@@ -83,22 +93,24 @@ h2{font-size:1rem;margin:22px 0 0;padding-top:16px;border-top:1px solid var(--li
 (function(){
 var $=function(id){return document.getElementById(id)};
 var f=$('f'),msg=$('msg'),go=$('go');
-var FIELDS=['ssid','password','server','deviceId','apiKey'];
+var FIELDS=['ssid','password','deviceId','server','apiKey'];
 var ADVANCED=['server','apiKey'];
+var apName='surface-sensor-setup';
 
 // Advanced options: hidden until the arrow is pressed.
 var advBtn=$('advToggle'),adv=$('adv');
 function setAdv(open){adv.hidden=!open;advBtn.setAttribute('aria-expanded',open?'true':'false');}
 advBtn.onclick=function(){setAdv(adv.hidden)};
 
-function show(kind,lines){
-  msg.className='msg show '+kind;
-  msg.textContent='';
+function fill(el,lines){
+  el.textContent='';
   lines.forEach(function(l,i){
-    if(i)msg.appendChild(document.createElement('br'));
-    msg.appendChild(document.createTextNode(l));
+    if(i)el.appendChild(document.createElement('br'));
+    if(l&&l.href){var a=document.createElement('a');a.href=l.href;a.textContent=l.href;el.appendChild(a);}
+    else el.appendChild(document.createTextNode(l));
   });
 }
+function show(kind,lines){msg.className='msg show '+kind;fill(msg,lines);}
 function mark(field){
   FIELDS.forEach(function(k){$(k).classList.toggle('bad',k===field)});
   if(field){if(ADVANCED.indexOf(field)>=0)setAdv(true);$(field).focus();}
@@ -109,31 +121,66 @@ function api(path,opts){
   });
 }
 
-// Form defaults from the sensor.
+// Defaults, or the values of the attempt that did not connect.
 api('/api/v1/setup/info').then(function(i){
-  if(!$('server').value)$('server').value=i.server||'';
-  if(!$('deviceId').value)$('deviceId').value=i.deviceId||'';
+  if(i.apName)apName=i.apName;
+  ['ssid','deviceId','server','apiKey'].forEach(function(k){if(i[k]&&!$(k).value)$(k).value=i[k];});
+  if(i.apiKey||(i.server&&i.server!=='airmonitor'))setAdv(true);
+  highlight();
+  if(i.lastError){
+    var b=$('lastErr');b.classList.add('show');
+    fill(b,['La connessione a "'+i.ssid+'" non è riuscita: '+i.lastError+'.','Controlla i dati, inserisci di nuovo la password e salva.']);
+    $('password').focus();
+  }
 }).catch(function(){});
 
-// Wi-Fi scan (asynchronous on the sensor: poll until ready).
+// ---- network list
+var networks=[];
+function bars(rssi){
+  var n=rssi>-55?4:rssi>-65?3:rssi>-75?2:1,s=document.createElement('span');
+  s.className='bars';s.title=rssi+' dBm';
+  for(var k=1;k<=4;k++){var i=document.createElement('i');if(k<=n)i.className='on';s.appendChild(i);}
+  return s;
+}
+function highlight(){
+  var cur=$('ssid').value;
+  Array.prototype.forEach.call($('nets').children,function(el){
+    var on=el.dataset&&el.dataset.ssid===cur;el.classList.toggle('sel',!!on);el.setAttribute('aria-selected',on?'true':'false');
+  });
+  var n=networks.filter(function(x){return x.ssid===cur})[0];
+  $('pwdHint').textContent=n&&!n.secure?'(rete aperta: lascia vuota)':'(vuota per reti aperte)';
+}
+function pick(n){
+  $('ssid').value=n.ssid;highlight();
+  if(n.secure){$('password').focus();}else{$('password').value='';}
+}
+function render(){
+  var box=$('nets');box.textContent='';
+  if(!networks.length){var e=document.createElement('div');e.className='empty';e.textContent='Nessuna rete trovata: premi Aggiorna o scrivi il nome qui sotto.';box.appendChild(e);return;}
+  networks.forEach(function(n){
+    var b=document.createElement('button');b.type='button';b.className='net';b.dataset.ssid=n.ssid;b.setAttribute('role','option');
+    var nm=document.createElement('span');nm.className='name';nm.textContent=n.ssid;b.appendChild(nm);
+    if(n.secure){var l=document.createElement('span');l.className='lock';l.textContent='🔒';l.title='Protetta';b.appendChild(l);}
+    b.appendChild(bars(n.rssi));
+    b.onclick=function(){pick(n)};
+    box.appendChild(b);
+  });
+  highlight();
+}
 var scanTimer=null;
 function loadNets(refresh){
   clearTimeout(scanTimer);
-  $('scanInfo').textContent='Ricerca reti in corso...';
+  $('scanInfo').textContent='Ricerca in corso...';$('scan').disabled=true;
   api('/api/v1/setup/networks'+(refresh?'?refresh=1':'')).then(function(r){
     if(r.scanning){scanTimer=setTimeout(function(){loadNets(false)},1500);return;}
-    var dl=$('nets');dl.textContent='';
-    var nets=(r.networks||[]).sort(function(a,b){return b.rssi-a.rssi});
-    nets.forEach(function(n){
-      var o=document.createElement('option');o.value=n.ssid;
-      o.label=n.ssid+'  ('+n.rssi+' dBm'+(n.secure?'':', aperta')+')';
-      dl.appendChild(o);
-    });
-    $('scanInfo').textContent=nets.length?nets.length+' reti trovate: scegli dall\'elenco o scrivi il nome.':'Nessuna rete trovata: scrivi il nome a mano.';
+    networks=(r.networks||[]).sort(function(a,b){return b.rssi-a.rssi});
+    $('scanInfo').textContent=networks.length?networks.length+' reti trovate':'';
+    $('scan').disabled=false;render();
   }).catch(function(){scanTimer=setTimeout(function(){loadNets(false)},3000)});
 }
 loadNets(false);
 $('scan').onclick=function(){loadNets(true)};
+$('ssid').addEventListener('input',highlight);
 
 $('show').onclick=function(){
   var p=$('password');p.type=p.type==='password'?'text':'password';
@@ -142,62 +189,33 @@ $('show').onclick=function(){
 
 // Same rules as the firmware (validate() in Credentials.cpp), for a quick answer.
 function check(d){
-  if(!d.ssid)return['ssid','Inserisci il nome della rete Wi-Fi.'];
+  if(!d.ssid)return['ssid','Scegli una rete dall\'elenco o scrivine il nome.'];
   if(d.password&&d.password.length<8)return['password','La password Wi-Fi deve avere almeno 8 caratteri (vuota per reti aperte).'];
-  if(!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(d.server)||d.server.indexOf('..')>=0)return['server','Indirizzo AirMonitor: un nome (es. airmonitor) o un IP, senza http:// né porta.'];
   if(!/^[A-Za-z0-9._-]{1,23}$/.test(d.deviceId))return['deviceId','ID dispositivo: da 1 a 23 caratteri tra lettere, numeri, ".", "_" e "-".'];
+  if(!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(d.server)||d.server.indexOf('..')>=0)return['server','Indirizzo AirMonitor: un nome (es. airmonitor) o un IP, senza http:// né porta.'];
   if(/[^\x21-\x7e]/.test(d.apiKey))return['apiKey','API key: solo caratteri ASCII stampabili, senza spazi.'];
   return null;
-}
-
-function busy(on){go.disabled=on;FIELDS.forEach(function(k){$(k).disabled=on});go.textContent=on?'Verifica in corso...':'Verifica e salva';}
-
-var started=0,misses=0;
-function poll(){
-  api('/api/v1/setup/status').then(function(s){
-    misses=0;
-    if(s.state==='testing'){
-      show('info',['Connessione a "'+s.ssid+'" in corso... ('+Math.round((Date.now()-started)/1000)+' s)']);
-      setTimeout(poll,1000);
-    }else if(s.state==='saved'){
-      var lines=['Connesso a "'+s.ssid+'" (IP '+s.ip+'). Credenziali salvate.',s.note+'.'];
-      if(!s.serverOk)lines.push('Il sensore riproverà da solo: controlla che AirMonitor sia acceso e che indirizzo e API key siano corretti.');
-      lines.push('Il sensore si riavvia, spegne la rete di configurazione e inizia a inviare come "'+s.deviceId+'". Puoi tornare alla tua rete.');
-      show(s.serverOk?'ok':'warn',lines);
-      go.textContent='Configurazione completata';
-    }else if(s.state==='failed'){
-      busy(false);
-      show('err',['Connessione non riuscita: '+s.error+'.','Nulla è stato salvato: correggi i dati e riprova.']);
-      mark(/password/.test(s.error)?'password':'ssid');
-    }else{busy(false);}
-  }).catch(function(){
-    // When the sensor joins the router the access point may change channel:
-    // the phone drops off for a few seconds, keep trying.
-    misses++;
-    if(misses<30){
-      show('info',['Collegamento al sensore perso per un momento (cambio di canale Wi-Fi), riprovo...']);
-      setTimeout(poll,2000);
-    }else{
-      show('info',['Non riesco più a raggiungere il sensore.',
-        'Se la rete "'+$('ssid').value+'" è stata accettata, il sensore è già operativo: controlla su AirMonitor che arrivino i suoi valori.',
-        'Se la rete di configurazione è ancora visibile, ricollegati e riprova.']);
-      busy(false);
-    }
-  });
 }
 
 f.addEventListener('submit',function(e){
   e.preventDefault();
   var d={};FIELDS.forEach(function(k){d[k]=$(k).value});
-  d.ssid=d.ssid.trim();d.server=d.server.trim().toLowerCase();d.deviceId=d.deviceId.trim();
+  d.ssid=d.ssid.trim();d.deviceId=d.deviceId.trim();d.server=d.server.trim().toLowerCase();
   var bad=check(d);
   if(bad){mark(bad[0]);show('err',[bad[1]]);return;}
-  mark(null);busy(true);
-  show('info',['Avvio verifica...']);
-  api('/api/v1/setup/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(function(r){
-    if(r._code===202||r._code===409){started=Date.now();setTimeout(poll,1000);return;}
-    busy(false);mark(r.field||null);show('err',[r.error||'Errore '+r._code]);
-  }).catch(function(){busy(false);show('err',['Sensore non raggiungibile.'])});
+  mark(null);go.disabled=true;
+  api('/api/v1/setup/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(function(r){
+    if(r._code===200){
+      $('lastErr').classList.remove('show');
+      FIELDS.forEach(function(k){$(k).disabled=true});
+      go.textContent='Salvato';
+      show('ok',['Credenziali salvate. Il sensore si riavvia, spegne questa rete e si collega a "'+d.ssid+'": poi invia i valori ad AirMonitor come "'+d.deviceId+'".',
+        'Puoi tornare alla tua rete e controllare su AirMonitor che arrivino i valori.',
+        'Se entro circa 30 secondi la connessione non riesce, la rete "'+apName+'" torna disponibile: ricollegati e questa pagina ti dirà cosa non ha funzionato.']);
+      return;
+    }
+    go.disabled=false;mark(r.field||null);show('err',[r.error||'Errore '+r._code]);
+  }).catch(function(){go.disabled=false;show('err',['Sensore non raggiungibile.'])});
 });
 })();
 </script>
