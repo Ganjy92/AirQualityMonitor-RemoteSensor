@@ -46,6 +46,7 @@ class FakeClient : public IRemoteClient {
     char device[32] = {0};
     char name[32] = {0};
     char unit[16] = {0};
+    char tag[32] = {0};
     float value = 0.0f;
     uint32_t interval = 0;
     uint8_t count = 0;
@@ -55,6 +56,7 @@ class FakeClient : public IRemoteClient {
         strncpy(device, r.device, sizeof(device) - 1);
         strncpy(name, r.sensors[0].name, sizeof(name) - 1);
         strncpy(unit, r.sensors[0].unit, sizeof(unit) - 1);
+        strncpy(tag, r.sensors[0].tag, sizeof(tag) - 1);
         value = r.sensors[0].value;
         interval = r.intervalSeconds;
         count = r.count;
@@ -79,6 +81,7 @@ void test_first_cycle_and_schedule() {
     TEST_ASSERT_EQUAL_STRING(config.deviceId, client.device);
     TEST_ASSERT_EQUAL_STRING(config.sensorName, client.name);
     TEST_ASSERT_EQUAL_STRING(config.sensorUnit, client.unit);
+    TEST_ASSERT_EQUAL_STRING("surfaceTemperature", client.tag);
     TEST_ASSERT_EQUAL_FLOAT(12.0f, client.value);
     TEST_ASSERT_EQUAL_UINT32(config.sendIntervalSeconds, client.interval);
     TEST_ASSERT_EQUAL_UINT8(1, client.count);
@@ -170,6 +173,30 @@ void test_validate() {
 
     r.sensors[0].value = INFINITY;
     TEST_ASSERT_NOT_NULL(Business::validate(r));
+    r.sensors[0].value = 11.0f;
+
+    // Tag: "" or a metric key of letters/digits.
+    r.sensors[0].tag = "surfaceTemperature";
+    TEST_ASSERT_NULL(Business::validate(r));
+    r.sensors[0].tag = "surface-temp";
+    TEST_ASSERT_NOT_NULL(Business::validate(r));
+    r.sensors[0].tag = "abcdefghijklmnopqrstuvwx"; // 24 chars
+    TEST_ASSERT_NOT_NULL(Business::validate(r));
+    r.sensors[0].tag = nullptr;
+    TEST_ASSERT_NOT_NULL(Business::validate(r));
+
+    // A multi-value device: one tag per value.
+    r.count = 2;
+    r.sensors[0].tag = "surfaceTemperature";
+    r.sensors[1].name = "Umidita";
+    r.sensors[1].unit = "%";
+    r.sensors[1].value = 85.0f;
+    r.sensors[1].tag = "surfaceHumidity";
+    TEST_ASSERT_NULL(Business::validate(r));
+    r.sensors[1].tag = "surfaceTemperature";
+    TEST_ASSERT_NOT_NULL(Business::validate(r));
+    r.sensors[1].tag = "";
+    TEST_ASSERT_NULL(Business::validate(r));
 }
 
 void test_millis_rollover() {
@@ -202,6 +229,11 @@ void test_json_request() {
         "{\"device\":\"muro-surface\",\"interval\":60,"
         "\"sensors\":[{\"name\":\"Temp. superficie\",\"value\":12.35,\"unit\":\"C\"}]}",
         buf);
+
+    r.sensors[0].tag = "surfaceTemperature";
+    json::writeRequest(r, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"unit\":\"C\",\"tag\":\"surfaceTemperature\"}"));
+    r.sensors[0].tag = "";
 
     r.intervalSeconds = 0; // not sent
     json::writeRequest(r, buf, sizeof(buf));

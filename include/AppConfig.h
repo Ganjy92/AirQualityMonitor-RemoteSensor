@@ -68,6 +68,12 @@ struct AppConfig {
     const char* sensorName = "Temp. superficie";
     const char* sensorUnit = "\xC2\xB0" "C"; // °C (UTF-8)
 
+    // Tag of the value: the AirMonitor metric it stands for. With it, the
+    // sensor can be promoted on the AirMonitor dashboard (drag and drop on
+    // "Superficie del muro") to feed the wall surface temperature of the
+    // mold and condensation risk. "" = untagged, generic value only.
+    const char* sensorTag = "surfaceTemperature";
+
     // Seconds between two sends (also sent as "interval": AirMonitor marks
     // the values stale after 3 missed intervals).
     uint32_t sendIntervalSeconds = 60;

@@ -16,6 +16,19 @@ bool isIdChar(char c) {
            c == '_' || c == '-';
 }
 
+bool isAlnum(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
+
+// "" (no tag) or a metric key: 1-23 letters/digits. AirMonitor checks that
+// the key exists.
+bool isValidTag(const char* tag) {
+    if (tag == nullptr) return false;
+    size_t len = 0;
+    for (; tag[len] != '\0'; ++len) {
+        if (len >= RemotePostRequestDto::kMaxTagLength || !isAlnum(tag[len])) return false;
+    }
+    return true;
+}
+
 bool noControlChars(const char* s) {
     for (const unsigned char* p = (const unsigned char*)s; *p; ++p) {
         if (*p < 0x20 || *p == 0x7F) return false;
@@ -56,6 +69,12 @@ const char* Business::validate(const RemotePostRequestDto& r) {
         }
         if (!isfinite(s.value)) {
             return "value must be a finite number";
+        }
+        if (!isValidTag(s.tag)) {
+            return "tag: a metric key, up to 23 letters/digits";
+        }
+        for (uint8_t j = 0; j < i; ++j) {
+            if (s.tag[0] != '\0' && strcmp(s.tag, r.sensors[j].tag) == 0) return "each tag on one value only";
         }
     }
     return nullptr;
@@ -109,6 +128,7 @@ void Business::runCycle(uint32_t nowMs) {
     request.sensors[0].name = mConfig.sensorName;
     request.sensors[0].value = temperature;
     request.sensors[0].unit = mConfig.sensorUnit;
+    request.sensors[0].tag = mConfig.sensorTag;
     request.count = 1;
 
     const char* invalid = validate(request);

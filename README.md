@@ -2,7 +2,9 @@
 
 Wall surface temperature sensor based on an **ESP-WROOM-02 (ESP8266)**. It measures the surface
 temperature and sends it to **AirMonitor** through its remote sensor API (`POST /api/v1/remote`),
-where it appears on the dashboard as a remote card.
+where it appears on the dashboard as a remote card. The value is tagged `surfaceTemperature`, so on
+the AirMonitor dashboard the sensor can be promoted to **wall surface temperature** for the mold and
+condensation risk (see [Tag](#tag-wall-surface-temperature)).
 
 > For now the sensor is **simulated**: random values between 10 and 14 °C.
 
@@ -22,7 +24,7 @@ Every 60 s (only while Wi-Fi is connected):
 {
   "device": "muro-surface",
   "interval": 60,
-  "sensors": [ { "name": "Temp. superficie", "value": 12.34, "unit": "°C" } ]
+  "sensors": [ { "name": "Temp. superficie", "value": 12.34, "unit": "°C", "tag": "surfaceTemperature" } ]
 }
 ```
 
@@ -33,7 +35,20 @@ Every 60 s (only while Wi-Fi is connected):
 | `400`/`413` (payload refused), `401` (wrong API key) | Configuration problem: no fast retry, next attempt after the interval |
 | Sensor error | Nothing is sent, retry after 10 s |
 
-Device id, value name and unit are checked against the AirMonitor rules before sending.
+Device id, value name, unit and tag are checked against the AirMonitor rules before sending.
+
+### Tag: wall surface temperature
+
+The `tag` says which AirMonitor metric the value stands for. On the AirMonitor dashboard, drag the
+sensor card onto **Superficie del muro → Temp. superficie muro** (or use its **Usa come temperatura
+superficiale** button): the mold risk is then calculated on the humidity at the wall, and the
+condensation risk on the real wall temperature. Only one device per metric can be promoted.
+
+- `sensorTag` in `include/AppConfig.h` (default `surfaceTemperature`); `""` sends an untagged,
+  generic value.
+- A tag is a metric key of AirMonitor (1–23 letters/digits): an unknown one is refused with `400`.
+- A device sending several values tags each with a different key, e.g. a probe that also measures
+  the humidity at the wall would send its second value with `surfaceHumidity`.
 
 ---
 

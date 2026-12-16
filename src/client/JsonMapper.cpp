@@ -37,6 +37,9 @@ size_t writeRequest(const dto::RemotePostRequestDto& in, char* buf, size_t size)
         s["name"] = in.sensors[i].name;
         s["value"] = round2(in.sensors[i].value);
         s["unit"] = in.sensors[i].unit;
+        if (in.sensors[i].tag != nullptr && in.sensors[i].tag[0] != '\0') {
+            s["tag"] = in.sensors[i].tag;
+        }
     }
     if (measureJson(doc) >= size) {
         return 0;
