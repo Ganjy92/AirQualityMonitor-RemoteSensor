@@ -10,6 +10,9 @@ where it appears on the dashboard as a remote card.
 
 ## How it works
 
+On first boot the sensor has no settings: it starts its own access point for the setup
+(see [First setup](#first-setup)). Once configured it works as a normal Wi-Fi station.
+
 Every 60 s (only while Wi-Fi is connected):
 
 1. reads the surface temperature;
@@ -38,8 +41,8 @@ Device id, value name and unit are checked against the AirMonitor rules before s
 
 ```
 include/
-  AppConfig.h           Configuration (device id, interval, mock range, ...)
-  Secrets.example.h     Template for Wi-Fi and server settings (copy to Secrets.h)
+  AppConfig.h           Configuration (interval, value name, mock range, reset button, ...)
+  Secrets.example.h     Build-time secrets: setup access point password (copy to Secrets.h)
 src/
   main.cpp              Wiring of the layers and main loop
   domain/
@@ -47,17 +50,20 @@ src/
     business/           IBusiness + Business (measure/send cycle, retries),
                         ports ISurfaceSensor and IRemoteClient, business model
   client/               HttpRemoteClient (IRemoteClient over HTTP), JsonMapper,
-                        ServerLocator (finds AirMonitor through mDNS)
+                        ServerLocator + ServerAddress (find AirMonitor: mDNS name, IP or DNS)
   sensors/              Sensor drivers (today: MockSurfaceSensor)
   platform/             Wi-Fi connection, logging
-test/test_native/       Unit tests of business and JSON mapper, run on the host
+  provisioning/         Credentials (validation, JSON, EEPROM store), setup access point
+                        and page (SetupPortal), reset button
+test/test_native/       Unit tests of business, JSON mapper and provisioning, run on the host
 ```
 
 | Layer (namespace) | Responsibility | Depends on |
 |---|---|---|
 | `domain::services` | DTOs: request and result of `POST /api/v1/remote` | nothing |
 | `domain::business` | When to measure and send, validation, retries | DTOs, its ports |
-| `client` | HTTP, headers, timeout, JSON ⇄ DTO | DTOs, ArduinoJson |
+| `client` | HTTP, headers, timeout, JSON ⇄ DTO, finding AirMonitor | DTOs, ArduinoJson |
+| `provisioning` | First setup, stored credentials, reset button | ArduinoJson, ESP8266 core |
 | `sensors`, `platform` | Hardware, Wi-Fi, logging | business ports |
 
 The business layer has no Arduino, HTTP or JSON dependency: it talks to the sensor through
@@ -67,21 +73,59 @@ The business layer has no Arduino, HTTP or JSON dependency: it talks to the sens
 
 ## Getting started
 
-1. Copy `include/Secrets.example.h` to `include/Secrets.h` and fill in:
-   - `kWifiSsid` / `kWifiPassword`
-   - `kServerHost` (optional): fallback address used only when mDNS can't find AirMonitor,
-     an IP or a local DNS name (not `.local`), or `""`. AirMonitor is normally found
-     automatically through mDNS by its hostname (`serverMdnsName` in `AppConfig.h`,
-     default `airmonitor`, the same as `kHostname` on AirMonitor)
-   - `kApiKey`: the same value as `AIRMONITOR_REMOTE_API_KEY` on AirMonitor, or `""`
-2. Build and flash:
+1. Build and flash:
 
 ```bash
 pio run -e esp_wroom_02 -t upload
 pio device monitor
 ```
 
-Other settings (device id, value name, interval, retry delay, mock range) are in `AppConfig.h`.
+2. Configure the sensor from a phone or PC (see [First setup](#first-setup)).
+
+Optional: to change the password of the setup access point, copy `include/Secrets.example.h` to
+`include/Secrets.h` and set `kApPassword` (min. 8 characters, default `surfacesensor`).
+Constants from older versions (`kWifiSsid`, `kWifiPassword`, `kServerHost`, `kServerPort`, `kApiKey`)
+are ignored and can be deleted.
+
+Other settings (value name and unit, interval, retry delay, mock range, reset button pin) are in
+`AppConfig.h`.
+
+### First setup
+
+Without stored settings (first boot, or after a reset) the sensor sends nothing and starts the
+access point **`surface-sensor-setup`** (password `kApPassword`, default `surfacesensor`):
+
+1. Connect a phone or PC to `surface-sensor-setup`.
+2. The setup page opens by itself (captive portal). Otherwise open `http://192.168.4.1/login`
+   or `http://surface-sensor.local/login`.
+3. Fill in:
+   - **Rete Wi-Fi** / **Password**: your home network (pick it from the scan list), 2.4 GHz only;
+   - **Indirizzo AirMonitor**: its hostname (default `airmonitor`, found through mDNS as
+     `airmonitor.local`), an IP address or a name of your local DNS;
+   - **ID dispositivo**: the id shown on AirMonitor (default `muro-surface`);
+   - **API key**: the same one set on AirMonitor, empty if not used.
+4. Press **Verifica e salva**. The sensor joins your network while keeping the access point up:
+   - Wi-Fi works: it also looks for AirMonitor and shows the result. The settings are saved,
+     the sensor restarts, turns the access point off and starts sending. If AirMonitor wasn't
+     found (for example because it's off), the settings are saved anyway and the sensor keeps
+     retrying;
+   - Wi-Fi fails: the page shows why (wrong password, network not found, ...) and nothing is saved.
+
+When the sensor joins your router, the access point may move to the router's channel: the phone
+can drop off for a few seconds while the page keeps retrying.
+
+The settings are kept as JSON in the ESP8266 **EEPROM sector**: they survive firmware uploads and
+are removed only by the reset button or a full flash erase (`pio run -t erase`).
+
+### Reset the settings
+
+Hold the **FLASH/BOOT** button (GPIO0) for **5 seconds** while the sensor is running: the settings
+are erased and the sensor restarts with the setup access point. A shorter press does nothing.
+
+- Don't hold it while powering on or pressing RST: GPIO0 low at boot starts the flash bootloader.
+- The RST button can't be used: while it's pressed the chip is held in reset.
+- If your board has no button on GPIO0, wire one between GPIO0 and GND, or set `resetButtonPin`
+  in `AppConfig.h` to another free pin (internal pull-up, pressed = LOW).
 
 ### Real sensor
 

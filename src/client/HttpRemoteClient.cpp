@@ -26,7 +26,7 @@ dto::RemotePostResultDto failure(dto::RemotePostStatus status, int code, const c
 
 dto::RemotePostResultDto HttpRemoteClient::send(const dto::RemotePostRequestDto& request) {
     if (!mLocator.isConfigured()) {
-        return failure(dto::RemotePostStatus::NotConfigured, 0, "server not configured (AppConfig.h)");
+        return failure(dto::RemotePostStatus::NotConfigured, 0, "server not configured (setup page)");
     }
     if (WiFi.status() != WL_CONNECTED) {
         return failure(dto::RemotePostStatus::NetworkError, 0, "Wi-Fi not connected");
@@ -40,7 +40,7 @@ dto::RemotePostResultDto HttpRemoteClient::send(const dto::RemotePostRequestDto&
 
     const ServerLocator::Target target = mLocator.locate();
     if (!target.found) {
-        return failure(dto::RemotePostStatus::NetworkError, 0, "server not found (mDNS)");
+        return failure(dto::RemotePostStatus::NetworkError, 0, "AirMonitor not found (mDNS)");
     }
 
     WiFiClient tcp;

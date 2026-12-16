@@ -7,6 +7,12 @@
 #include "AppConfig.h"
 #include "client/JsonMapper.h"
 #include "domain/business/Business.h"
+#include "client/ServerAddress.h"
+#include "provisioning/Credentials.h"
+#include "provisioning/CredentialsJson.h"
+#include "provisioning/LongPressDetector.h"
+
+#include <string>
 
 using namespace surfacesensor;
 using namespace surfacesensor::domain::business;
@@ -231,6 +237,156 @@ void test_json_response() {
     TEST_ASSERT_EQUAL_STRING("HTTP 404", r.error);
 }
 
+
+// ---------------------------------------------------------------- provisioning
+
+namespace prov = surfacesensor::provisioning;
+
+static prov::Credentials validCredentials() {
+    prov::Credentials c;
+    prov::copyField(c.ssid, sizeof(c.ssid), "CasaWiFi");
+    prov::copyField(c.password, sizeof(c.password), "password123");
+    prov::copyField(c.deviceId, sizeof(c.deviceId), "muro-surface");
+    prov::copyField(c.server, sizeof(c.server), "airmonitor");
+    return c;
+}
+
+static bool isValid(prov::Credentials c, const char* expectedField = nullptr) {
+    const char* field = nullptr;
+    const char* error = "";
+    const bool ok = prov::validate(c, field, error);
+    if (!ok && expectedField != nullptr) TEST_ASSERT_EQUAL_STRING(expectedField, field);
+    return ok;
+}
+
+void test_credentials_validation() {
+    TEST_ASSERT_TRUE(isValid(validCredentials()));
+
+    prov::Credentials c = validCredentials();
+    c.password[0] = '\0'; // open network
+    TEST_ASSERT_TRUE(isValid(c));
+    prov::copyField(c.password, sizeof(c.password), "short");
+    TEST_ASSERT_FALSE(isValid(c, "password"));
+
+    c = validCredentials();
+    c.ssid[0] = '\0';
+    TEST_ASSERT_FALSE(isValid(c, "ssid"));
+
+    // Device id: AirMonitor rules.
+    c = validCredentials();
+    prov::copyField(c.deviceId, sizeof(c.deviceId), "Muro_1.nord-est");
+    TEST_ASSERT_TRUE(isValid(c));
+    const char* badIds[] = {"", "con spazio", "muro/1"};
+    for (const char* id : badIds) {
+        c = validCredentials();
+        prov::copyField(c.deviceId, sizeof(c.deviceId), id);
+        TEST_ASSERT_FALSE_MESSAGE(isValid(c, "deviceId"), id);
+    }
+
+    // Server: name, IP or DNS name, normalized to lowercase.
+    const char* goodServers[] = {"airmonitor", "AirMonitor.local", "192.168.1.23", "air-monitor.lan"};
+    for (const char* srv : goodServers) {
+        c = validCredentials();
+        prov::copyField(c.server, sizeof(c.server), srv);
+        TEST_ASSERT_TRUE_MESSAGE(isValid(c), srv);
+    }
+    c = validCredentials();
+    prov::copyField(c.server, sizeof(c.server), "AirMonitor.LOCAL");
+    const char* field = nullptr;
+    const char* error = "";
+    TEST_ASSERT_TRUE(prov::validate(c, field, error));
+    TEST_ASSERT_EQUAL_STRING("airmonitor.local", c.server);
+    const char* badServers[] = {"", "http://airmonitor", "airmonitor:80", ".air", "air.", "air..lan", "-air", "air monitor"};
+    for (const char* srv : badServers) {
+        c = validCredentials();
+        prov::copyField(c.server, sizeof(c.server), srv);
+        TEST_ASSERT_FALSE_MESSAGE(isValid(c, "server"), srv);
+    }
+
+    // API key: optional, printable ASCII without spaces.
+    c = validCredentials();
+    prov::copyField(c.apiKey, sizeof(c.apiKey), "0123abcdEF-_.");
+    TEST_ASSERT_TRUE(isValid(c));
+    prov::copyField(c.apiKey, sizeof(c.apiKey), "with space");
+    TEST_ASSERT_FALSE(isValid(c, "apiKey"));
+}
+
+void test_credentials_json() {
+    prov::Credentials c = validCredentials();
+    prov::copyField(c.password, sizeof(c.password), "p\"a\\ss word!");
+    prov::copyField(c.apiKey, sizeof(c.apiKey), "key-1");
+
+    char buf[512];
+    const size_t len = prov::json::write(c, buf, sizeof(buf));
+    TEST_ASSERT_TRUE(len > 0);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"v\":1"));
+
+    prov::Credentials back;
+    const char* error = "";
+    TEST_ASSERT_TRUE(prov::json::read(buf, len, back, error));
+    TEST_ASSERT_EQUAL_STRING(c.ssid, back.ssid);
+    TEST_ASSERT_EQUAL_STRING(c.password, back.password);
+    TEST_ASSERT_EQUAL_STRING(c.deviceId, back.deviceId);
+    TEST_ASSERT_EQUAL_STRING(c.server, back.server);
+    TEST_ASSERT_EQUAL_STRING(c.apiKey, back.apiKey);
+
+    TEST_ASSERT_EQUAL(0, prov::json::write(c, buf, 20));
+
+    const char* wrongType = "{\"ssid\":5}";
+    TEST_ASSERT_FALSE(prov::json::read(wrongType, strlen(wrongType), back, error));
+    const std::string longId = "{\"deviceId\":\"" + std::string(24, 'a') + "\"}";
+    TEST_ASSERT_FALSE(prov::json::read(longId.c_str(), longId.size(), back, error));
+    TEST_ASSERT_FALSE(prov::json::read("not json", 8, back, error));
+}
+
+void test_server_address() {
+    namespace client = surfacesensor::client;
+    char name[32];
+    TEST_ASSERT_TRUE(client::mdnsName("airmonitor", name, sizeof(name)));
+    TEST_ASSERT_EQUAL_STRING("airmonitor", name);
+    TEST_ASSERT_TRUE(client::mdnsName("airmonitor.local", name, sizeof(name)));
+    TEST_ASSERT_EQUAL_STRING("airmonitor", name);
+    TEST_ASSERT_TRUE(client::mdnsName("AirMonitor.LOCAL", name, sizeof(name)));
+    TEST_ASSERT_EQUAL_STRING("AirMonitor", name);
+    TEST_ASSERT_FALSE(client::mdnsName("192.168.1.23", name, sizeof(name)));
+    TEST_ASSERT_FALSE(client::mdnsName("airmonitor.lan", name, sizeof(name)));
+    TEST_ASSERT_FALSE(client::mdnsName(".local", name, sizeof(name)));
+    TEST_ASSERT_FALSE(client::mdnsName("", name, sizeof(name)));
+    char tiny[4];
+    TEST_ASSERT_FALSE(client::mdnsName("airmonitor", tiny, sizeof(tiny)));
+}
+
+void test_long_press_detector() {
+    using Event = prov::LongPressDetector::Event;
+    prov::LongPressDetector d(5000, 50);
+
+    TEST_ASSERT_TRUE(d.update(false, 0) == Event::None);
+    // Bounces shorter than the debounce time are ignored.
+    TEST_ASSERT_TRUE(d.update(true, 100) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 120) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 400) == Event::None);
+    // Press, release before 5 s: no long press.
+    TEST_ASSERT_TRUE(d.update(true, 1000) == Event::None);
+    TEST_ASSERT_TRUE(d.update(true, 1050) == Event::Pressed);
+    TEST_ASSERT_TRUE(d.update(true, 5900) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 5950) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 6000) == Event::Released);
+    // Held: the long press fires once, 5 s after the press began.
+    TEST_ASSERT_TRUE(d.update(true, 10000) == Event::None);
+    TEST_ASSERT_TRUE(d.update(true, 10050) == Event::Pressed);
+    TEST_ASSERT_TRUE(d.update(true, 14999) == Event::None);
+    TEST_ASSERT_TRUE(d.update(true, 15000) == Event::LongPress);
+    TEST_ASSERT_TRUE(d.update(true, 20000) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 21050) == Event::None);
+    TEST_ASSERT_TRUE(d.update(false, 21100) == Event::Released);
+    // millis() rollover while held.
+    prov::LongPressDetector r(5000, 50);
+    TEST_ASSERT_TRUE(r.update(true, 0xFFFFF000u) == Event::None);
+    TEST_ASSERT_TRUE(r.update(true, 0xFFFFF040u) == Event::Pressed);
+    TEST_ASSERT_TRUE(r.update(true, 0x00000100u) == Event::None);
+    TEST_ASSERT_TRUE(r.update(true, 0x00000388u) == Event::LongPress);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_first_cycle_and_schedule);
@@ -241,5 +397,9 @@ int main(int, char**) {
     RUN_TEST(test_millis_rollover);
     RUN_TEST(test_json_request);
     RUN_TEST(test_json_response);
+    RUN_TEST(test_credentials_validation);
+    RUN_TEST(test_credentials_json);
+    RUN_TEST(test_server_address);
+    RUN_TEST(test_long_press_detector);
     return UNITY_END();
 }

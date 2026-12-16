@@ -9,6 +9,13 @@
 //                     the sensor (ISurfaceSensor) and the client (IRemoteClient)
 //   client            HTTP client (HttpRemoteClient) and JSON mapping
 //   sensors, platform: infrastructure (sensor drivers, Wi-Fi, logging)
+//   provisioning      first setup: credentials in flash, setup access point
+//                     and page, reset button
+//
+// Without stored credentials the sensor starts the access point
+// "<hostname>-setup" with the setup page and sends nothing. Once configured
+// it restarts as a normal Wi-Fi station. Holding the reset button (GPIO0)
+// for 5 s erases the credentials and restarts into the setup access point.
 
 #include <Arduino.h>
 
@@ -18,6 +25,10 @@
 #include "domain/business/Business.h"
 #include "platform/Log.h"
 #include "platform/WifiConnection.h"
+#include "provisioning/CredentialStore.h"
+#include "provisioning/Credentials.h"
+#include "provisioning/ResetButton.h"
+#include "provisioning/SetupPortal.h"
 #include "sensors/MockSurfaceSensor.h"
 
 using namespace surfacesensor;
@@ -25,7 +36,7 @@ using domain::services::RemotePostStatus;
 
 namespace {
 
-const AppConfig gConfig;
+AppConfig gConfig; // credentials applied at boot
 
 #if USE_MOCK_SENSOR
 // Random values in 10-14 °C, until the real sensor is wired.
@@ -38,6 +49,34 @@ WifiConnection gWifi;
 client::ServerLocator gLocator(gConfig);
 client::HttpRemoteClient gClient(gConfig, gLocator);
 domain::business::Business gBusiness(gConfig, gSensor, gClient);
+
+// Credentials (EEPROM sector), reset button and setup access point.
+provisioning::Credentials gCredentials;
+provisioning::CredentialStore gCredentialStore;
+provisioning::ResetButton gResetButton(gConfig.resetButtonPin, gConfig.resetHoldMs);
+provisioning::SetupPortal* gPortal = nullptr; // created only in setup mode
+
+// Points the configuration to the stored credentials.
+void applyCredentials(const provisioning::Credentials& c) {
+    gConfig.ssid = c.ssid;
+    gConfig.password = c.password;
+    gConfig.server = c.server;
+    gConfig.apiKey = c.apiKey;
+    gConfig.deviceId = c.deviceId;
+}
+
+void startSetupMode() {
+    provisioning::SetupPortal::Options options;
+    options.hostname = gConfig.hostname;
+    options.defaultDeviceId = gConfig.deviceId;
+    options.defaultServer = gConfig.server;
+    options.apPassword = gConfig.apPassword;
+    options.serverPort = gConfig.serverPort;
+    options.connectTimeoutMs = gConfig.setupConnectTimeoutMs;
+    // Heap, only in setup mode: normal operation does not pay its RAM.
+    gPortal = new provisioning::SetupPortal(options, gCredentialStore);
+    gPortal->begin();
+}
 
 const char* toString(RemotePostStatus s) {
     switch (s) {
@@ -74,6 +113,12 @@ void setup() {
     Serial.begin(115200);
     delay(100);
     Serial.println();
+
+    gResetButton.begin();
+    const bool configured = gCredentialStore.load(gCredentials);
+    if (configured) {
+        applyCredentials(gCredentials);
+    }
     LOG_INFO("Avvio Remote Surface Sensor v%s (device '%s')", gConfig.firmwareVersion, gConfig.deviceId);
 
     if (!gSensor.begin()) {
@@ -82,27 +127,41 @@ void setup() {
         LOG_WARN("Sensore simulato: valori casuali %.0f-%.0f C", gConfig.mockMinC, gConfig.mockMaxC);
     }
 
-    gWifi.begin(gConfig.hostname, gConfig.ssid, gConfig.password);
-    if (gConfig.serverMdnsName[0] != '\0') {
-        LOG_INFO("Invio a http://%s.local%s ogni %lus (riserva: %s)", gConfig.serverMdnsName, gConfig.serverPath,
-                 (unsigned long)gConfig.sendIntervalSeconds, gConfig.serverHost[0] != '\0' ? gConfig.serverHost : "nessuna");
-    } else {
-        LOG_INFO("Invio a http://%s:%u%s ogni %lus", gConfig.serverHost, (unsigned)gConfig.serverPort,
-                 gConfig.serverPath, (unsigned long)gConfig.sendIntervalSeconds);
+    if (!configured) {
+        startSetupMode(); // nothing is sent until the setup is done
+        return;
     }
+
+    gWifi.begin(gConfig.hostname, gConfig.ssid, gConfig.password);
+    LOG_INFO("Invio ad AirMonitor '%s'%s ogni %lus", gConfig.server, gConfig.serverPath,
+             (unsigned long)gConfig.sendIntervalSeconds);
 }
 
 void loop() {
-    gWifi.update();
-    gLocator.update();
+    const uint32_t now = millis();
 
-    // The only purpose of the device is to send: the cycle runs only while
-    // connected. After a disconnection the overdue cycle runs immediately.
-    if (gWifi.isConnected()) {
-        const uint32_t now = millis();
-        if (gBusiness.update(now)) {
-            logCycle(gBusiness.status(), now);
+    if (gPortal != nullptr) {
+        gPortal->update(now);
+    } else {
+        gWifi.update();
+        gLocator.update();
+
+        // The only purpose of the device is to send: the cycle runs only while
+        // connected. After a disconnection the overdue cycle runs immediately.
+        if (gWifi.isConnected()) {
+            const uint32_t t = millis();
+            if (gBusiness.update(t)) {
+                logCycle(gBusiness.status(), t);
+            }
         }
+    }
+
+    // Reset button: held for 5 s erases the credentials.
+    if (gResetButton.update(now)) {
+        LOG_WARN("Tasto reset tenuto premuto: cancello le credenziali e riavvio in modalita' configurazione");
+        gCredentialStore.clear();
+        delay(100);
+        ESP.restart();
     }
 
     delay(10); // nothing else to do: let the Wi-Fi stack run
