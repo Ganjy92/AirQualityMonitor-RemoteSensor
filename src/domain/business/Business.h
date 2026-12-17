@@ -23,7 +23,7 @@ class Business : public IBusiness {
     void sendNow(uint32_t nowMs) override;
     const SendStatus& status() const override { return mStatus; }
 
-    // Checks the device id/name/unit against the AirMonitor rules.
+    // Checks the device id/name/unit/tag against the AirMonitor rules.
     // Returns nullptr when valid, otherwise the reason.
     static const char* validate(const services::RemotePostRequestDto& request);
 

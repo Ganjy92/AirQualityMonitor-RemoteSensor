@@ -8,7 +8,7 @@
 namespace surfacesensor {
 
 bool WifiConnection::begin(const char* hostname, const char* ssid, const char* password) {
-    mConfigured = ssid != nullptr && ssid[0] != '\0' && strcmp(ssid, "YOUR_WIFI_SSID") != 0;
+    mConfigured = ssid != nullptr && ssid[0] != '\0';
 
     WiFi.persistent(false); // do not wear the flash with credentials
     WiFi.mode(WIFI_STA);
@@ -16,7 +16,7 @@ bool WifiConnection::begin(const char* hostname, const char* ssid, const char* p
     WiFi.setAutoReconnect(true);
 
     if (!mConfigured) {
-        LOG_ERROR("Wi-Fi: credenziali non configurate (crea include/Secrets.h)");
+        LOG_ERROR("Wi-Fi: credenziali non configurate");
         return false;
     }
     LOG_INFO("Wi-Fi: connessione in corso...");
