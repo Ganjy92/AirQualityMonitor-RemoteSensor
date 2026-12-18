@@ -2,10 +2,6 @@
 
 #include <stdint.h>
 
-#ifndef USE_MOCK_SENSOR
-#define USE_MOCK_SENSOR 1
-#endif
-
 // Build-time secrets (setup access point password): include/Secrets.h if
 // present (not versioned), otherwise the defaults in Secrets.example.h.
 // Wi-Fi credentials, AirMonitor address, device id and API key are NOT here:
@@ -68,6 +64,14 @@ struct AppConfig {
     const char* sensorName = "Temp. superficie";
     const char* sensorUnit = "\xC2\xB0" "C"; // °C (UTF-8)
 
+    // Second value: relative humidity at the wall, sent when the sensor
+    // measures it (SHT31). Tag "surfaceHumidity": promoted on AirMonitor,
+    // the mold risk uses the measured surface humidity. humidityName = ""
+    // does not send it.
+    const char* humidityName = "Umid. superficie";
+    const char* humidityUnit = "%";
+    const char* humidityTag = "surfaceHumidity";
+
     // Tag of the value: the AirMonitor metric it stands for. With it, the
     // sensor can be promoted on the AirMonitor dashboard (drag and drop on
     // "Superficie del muro") to feed the wall surface temperature of the
@@ -81,9 +85,11 @@ struct AppConfig {
     // Retry delay after a network/server error (shorter than the interval).
     uint32_t retryDelaySeconds = 10;
 
-    // Mock sensor range (°C).
-    float mockMinC = 10.0f;
-    float mockMaxC = 14.0f;
+    // I2C bus of the SHT31 (same wiring as AirMonitor): SDA = GPIO4 (D2),
+    // SCL = GPIO5 (D1). The breakout boards have their own pull-ups.
+    uint8_t i2cSdaPin = 4;
+    uint8_t i2cSclPin = 5;
+    uint32_t i2cClockHz = 100000;
 };
 
 } // namespace surfacesensor

@@ -1,7 +1,8 @@
 // Remote Surface Sensor - ESP-WROOM-02 (ESP8266).
 //
-// Measures the wall surface temperature and sends it to AirMonitor through
-// its remote sensor API (POST /api/v1/remote).
+// Measures the wall surface temperature and humidity (SHT31 on I2C, SDA =
+// GPIO4/D2, SCL = GPIO5/D1) and sends them to AirMonitor through its remote
+// sensor API (POST /api/v1/remote).
 //
 // Layers:
 //   domain::services  DTOs of the AirMonitor remote API (the contract)
@@ -19,6 +20,7 @@
 
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
+#include <Wire.h>
 
 #include "AppConfig.h"
 #include "client/HttpRemoteClient.h"
@@ -32,7 +34,7 @@
 #include "provisioning/ResetButton.h"
 #include "provisioning/SetupPortal.h"
 #include "provisioning/StatusLed.h"
-#include "sensors/MockSurfaceSensor.h"
+#include "sensors/Sht31.h"
 
 using namespace surfacesensor;
 using domain::services::RemotePostStatus;
@@ -41,12 +43,8 @@ namespace {
 
 AppConfig gConfig; // credentials applied at boot
 
-#if USE_MOCK_SENSOR
-// Random values in 10-14 °C, until the real sensor is wired.
-MockSurfaceSensor gSensor(gConfig.mockMinC, gConfig.mockMaxC);
-#else
-#error "No real surface sensor driver yet: build with USE_MOCK_SENSOR=1"
-#endif
+// Temperature and humidity at the wall surface (I2C).
+Sht31 gSensor;
 
 WifiConnection gWifi;
 client::ServerLocator gLocator(gConfig);
@@ -119,6 +117,22 @@ void checkPendingCredentials(uint32_t now) {
     }
 }
 
+// Lists the devices on the I2C bus (wiring check at startup).
+void scanI2cBus() {
+    uint8_t found = 0;
+    for (uint8_t address = 1; address < 127; ++address) {
+        Wire.beginTransmission(address);
+        if (Wire.endTransmission() == 0) {
+            LOG_INFO("I2C: dispositivo all'indirizzo 0x%02X", address);
+            ++found;
+        }
+    }
+    if (found == 0) {
+        LOG_WARN("I2C: nessun dispositivo trovato (SDA GPIO%u, SCL GPIO%u)", gConfig.i2cSdaPin,
+                 gConfig.i2cSclPin);
+    }
+}
+
 const char* toString(RemotePostStatus s) {
     switch (s) {
         case RemotePostStatus::Ok: return "ok";
@@ -138,11 +152,12 @@ void logCycle(const domain::business::SendStatus& st, uint32_t nowMs) {
         return;
     }
     const float t = st.lastReading.temperatureC;
+    const float rh = st.lastReading.humidityPct; // NAN printed as "nan"
     if (st.lastResult.status == RemotePostStatus::Ok) {
-        LOG_INFO("Inviato %.2f C (HTTP %d, totale inviati %lu)", t, st.lastResult.httpCode,
+        LOG_INFO("Inviato %.2f C, %.1f %% (HTTP %d, totale valori inviati %lu)", t, rh, st.lastResult.httpCode,
                  (unsigned long)st.sent);
     } else {
-        LOG_WARN("Invio di %.2f C fallito: %s - %s (HTTP %d, nuovo tentativo tra %lus)", t,
+        LOG_WARN("Invio di %.2f C, %.1f %% fallito: %s - %s (HTTP %d, nuovo tentativo tra %lus)", t, rh,
                  toString(st.lastResult.status), st.lastResult.error, st.lastResult.httpCode,
                  (unsigned long)nextInS);
     }
@@ -168,10 +183,16 @@ void setup() {
     }
     LOG_INFO("Avvio Remote Surface Sensor v%s (device '%s')", gConfig.firmwareVersion, gConfig.deviceId);
 
-    if (!gSensor.begin()) {
+    // I2C (same wiring as AirMonitor: SDA D2, SCL D1).
+    Wire.begin(gConfig.i2cSdaPin, gConfig.i2cSclPin);
+    Wire.setClock(gConfig.i2cClockHz);
+    scanI2cBus();
+
+    // A missing sensor is not fatal: every cycle tries to detect it again.
+    if (gSensor.begin()) {
+        LOG_INFO("Sensore %s su I2C 0x%02X", gSensor.name(), gSensor.address());
+    } else {
         LOG_ERROR("Inizializzazione sensore %s fallita: %s", gSensor.name(), gSensor.lastError());
-    } else if (gSensor.isSimulated()) {
-        LOG_WARN("Sensore simulato: valori casuali %.0f-%.0f C", gConfig.mockMinC, gConfig.mockMaxC);
     }
 
     if (!configured) {

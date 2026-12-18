@@ -1,13 +1,15 @@
 #pragma once
 
+#include <math.h>
 #include <stdint.h>
 
 namespace surfacesensor::domain::business {
 
-// A surface temperature reading, as used by the business layer.
+// A wall surface reading, as used by the business layer.
 struct SurfaceReading {
-    float temperatureC = 0.0f;
-    uint32_t takenAtMs = 0; // millis() of the reading
+    float temperatureC = NAN;
+    float humidityPct = NAN; // NAN = not measured by this sensor
+    uint32_t takenAtMs = 0;  // millis() of the reading
 };
 
 } // namespace surfacesensor::domain::business

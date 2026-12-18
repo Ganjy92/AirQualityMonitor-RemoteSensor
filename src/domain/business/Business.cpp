@@ -109,27 +109,35 @@ void Business::runCycle(uint32_t nowMs) {
     mStatus.lastResult = services::RemotePostResultDto();
 
     // 1. Measure.
-    float temperature = NAN;
-    if (!mSensor.read(temperature) || !isfinite(temperature)) {
+    SurfaceReading reading;
+    if (!mSensor.read(reading) || !isfinite(reading.temperatureC)) {
         const char* err = mSensor.lastError();
         mStatus.lastSensorError = (err != nullptr && err[0] != '\0') ? err : "invalid reading";
         ++mStatus.failed;
         scheduleNext(nowMs, mConfig.retryDelaySeconds);
         return;
     }
+    reading.takenAtMs = nowMs;
     mStatus.hasReading = true;
-    mStatus.lastReading.temperatureC = temperature;
-    mStatus.lastReading.takenAtMs = nowMs;
+    mStatus.lastReading = reading;
 
     // 2. Build the request (business data -> DTO).
     RemotePostRequestDto request;
     request.device = mConfig.deviceId;
     request.intervalSeconds = mConfig.sendIntervalSeconds;
     request.sensors[0].name = mConfig.sensorName;
-    request.sensors[0].value = temperature;
+    request.sensors[0].value = reading.temperatureC;
     request.sensors[0].unit = mConfig.sensorUnit;
     request.sensors[0].tag = mConfig.sensorTag;
     request.count = 1;
+    // Humidity: only from sensors that measure it, and if not disabled.
+    if (isfinite(reading.humidityPct) && mConfig.humidityName != nullptr && mConfig.humidityName[0] != '\0') {
+        services::RemoteReadingDto& h = request.sensors[request.count++];
+        h.name = mConfig.humidityName;
+        h.value = reading.humidityPct;
+        h.unit = mConfig.humidityUnit;
+        h.tag = mConfig.humidityTag;
+    }
 
     const char* invalid = validate(request);
     if (invalid != nullptr) {

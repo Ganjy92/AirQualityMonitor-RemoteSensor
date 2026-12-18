@@ -12,6 +12,7 @@
 #include "provisioning/CredentialsJson.h"
 #include "provisioning/LongPressDetector.h"
 #include "provisioning/PendingConnection.h"
+#include "sensors/Sht31Codec.h"
 
 #include <string>
 
@@ -29,10 +30,12 @@ class FakeSensor : public ISurfaceSensor {
   public:
     bool ok = true;
     float value = 12.0f;
+    float humidity = NAN; // NAN = temperature-only sensor
     const char* name() const override { return "fake"; }
     bool begin() override { return true; }
-    bool read(float& t) override {
-        t = value;
+    bool read(SurfaceReading& out) override {
+        out.temperatureC = value;
+        out.humidityPct = humidity;
         return ok;
     }
     const char* lastError() const override { return ok ? "" : "sensor broken"; }
@@ -50,6 +53,11 @@ class FakeClient : public IRemoteClient {
     float value = 0.0f;
     uint32_t interval = 0;
     uint8_t count = 0;
+    // Second value (humidity), when sent.
+    char name2[32] = {0};
+    char unit2[16] = {0};
+    char tag2[32] = {0};
+    float value2 = 0.0f;
 
     dto::RemotePostResultDto send(const dto::RemotePostRequestDto& r) override {
         ++calls;
@@ -58,6 +66,12 @@ class FakeClient : public IRemoteClient {
         strncpy(unit, r.sensors[0].unit, sizeof(unit) - 1);
         strncpy(tag, r.sensors[0].tag, sizeof(tag) - 1);
         value = r.sensors[0].value;
+        if (r.count > 1) {
+            strncpy(name2, r.sensors[1].name, sizeof(name2) - 1);
+            strncpy(unit2, r.sensors[1].unit, sizeof(unit2) - 1);
+            strncpy(tag2, r.sensors[1].tag, sizeof(tag2) - 1);
+            value2 = r.sensors[1].value;
+        }
         interval = r.intervalSeconds;
         count = r.count;
         dto::RemotePostResultDto res;
@@ -92,6 +106,62 @@ void test_first_cycle_and_schedule() {
     TEST_ASSERT_FALSE(b.update(next - 1));
     TEST_ASSERT_TRUE(b.update(next));
     TEST_ASSERT_EQUAL_INT(2, client.calls);
+}
+
+void test_humidity_sent_when_measured() {
+    AppConfig config;
+    FakeSensor sensor;
+    FakeClient client;
+    Business b(config, sensor, client);
+
+    sensor.humidity = 82.5f;
+    b.update(0);
+    TEST_ASSERT_EQUAL_UINT8(2, client.count);
+    TEST_ASSERT_EQUAL_STRING("surfaceTemperature", client.tag);
+    TEST_ASSERT_EQUAL_STRING(config.humidityName, client.name2);
+    TEST_ASSERT_EQUAL_STRING("%", client.unit2);
+    TEST_ASSERT_EQUAL_STRING("surfaceHumidity", client.tag2);
+    TEST_ASSERT_EQUAL_FLOAT(82.5f, client.value2);
+    TEST_ASSERT_EQUAL_FLOAT(82.5f, b.status().lastReading.humidityPct);
+    TEST_ASSERT_EQUAL_UINT32(2, b.status().sent); // two values accepted
+
+    // Disabled by configuration: temperature only.
+    AppConfig noHumidity;
+    noHumidity.humidityName = "";
+    FakeClient client2;
+    Business b2(noHumidity, sensor, client2);
+    b2.update(0);
+    TEST_ASSERT_EQUAL_UINT8(1, client2.count);
+}
+
+void test_sht31_codec() {
+    namespace sht = surfacesensor::sht31;
+    // Datasheet example: CRC of 0xBEEF is 0x92.
+    const uint8_t beef[] = {0xBE, 0xEF};
+    TEST_ASSERT_EQUAL_HEX8(0x92, sht::crc8(beef, 2));
+
+    // Range ends of the conversion formulas.
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -45.0f, sht::toCelsius(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 130.0f, sht::toCelsius(0xFFFF));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, sht::toHumidity(0));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 100.0f, sht::toHumidity(0xFFFF));
+
+    // Frame: T 0x6000 (20.63 °C), RH 0xD000 (81.25 %), each with its CRC.
+    uint8_t frame[6] = {0x60, 0x00, 0, 0xD0, 0x00, 0};
+    frame[2] = sht::crc8(&frame[0], 2);
+    frame[5] = sht::crc8(&frame[3], 2);
+    float t = 0.0f;
+    float rh = 0.0f;
+    TEST_ASSERT_TRUE(sht::decode(frame, t, rh));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.63f, t);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 81.25f, rh);
+
+    // A wrong CRC on either word is refused.
+    frame[5] ^= 0x01;
+    TEST_ASSERT_FALSE(sht::decode(frame, t, rh));
+    frame[5] ^= 0x01;
+    frame[1] ^= 0x01;
+    TEST_ASSERT_FALSE(sht::decode(frame, t, rh));
 }
 
 void test_retry_on_transient_errors_only() {
@@ -499,6 +569,8 @@ void test_credentials_status_json() {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_first_cycle_and_schedule);
+    RUN_TEST(test_humidity_sent_when_measured);
+    RUN_TEST(test_sht31_codec);
     RUN_TEST(test_retry_on_transient_errors_only);
     RUN_TEST(test_sensor_error_is_not_sent);
     RUN_TEST(test_invalid_configuration_is_not_sent);

@@ -9,8 +9,9 @@ namespace surfacesensor::domain::business {
 
 // Business: implements IBusiness.
 //
-// Every `sendIntervalSeconds`: read the sensor, build the request DTO and
-// send it through IRemoteClient. Transient errors (network, server) are
+// Every `sendIntervalSeconds`: read the sensor, build the request DTO
+// (temperature, plus humidity when the sensor measures it) and send it
+// through IRemoteClient. Transient errors (network, server) are
 // retried after `retryDelaySeconds`; permanent ones (payload rejected,
 // wrong API key, missing configuration) wait for the next interval.
 //
