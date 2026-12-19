@@ -19,6 +19,9 @@
 // channel/BSSID and the AirMonitor address are kept in the RTC memory for a
 // fast connection. After power-on or RST the sensor stays awake 30 s (FLASH
 // reset, serial log) before the first sleep.
+// Never in setup mode (setup access point, /login page) nor while new
+// credentials are being checked: deep sleep starts only once the sensor is
+// configured and its credentials have connected.
 //
 // Without stored credentials the sensor starts the access point
 // "<hostname>-setup" with the setup page and sends nothing. Once configured
@@ -64,7 +67,8 @@ domain::business::Business gBusiness(gConfig, gSensor, gClient);
 provisioning::Credentials gCredentials;
 provisioning::CredentialStore gCredentialStore;
 provisioning::ResetButton gResetButton(gConfig.resetButtonPin, gConfig.resetHoldMs);
-provisioning::StatusLed gStatusLed(gConfig.statusLedPin, gConfig.statusLedActiveLow);
+// Disabled with deep sleep: GPIO16 is tied to RST by the sleep bridge.
+provisioning::StatusLed gStatusLed(gConfig.statusLedPin, gConfig.statusLedActiveLow, gConfig.statusLedEnabled);
 provisioning::SetupPortal* gPortal = nullptr; // created only in setup mode
 // Watches the first connection of credentials just saved from the setup page.
 provisioning::PendingConnection gPendingConnection(gConfig.firstConnectTimeoutMs);
@@ -96,6 +100,14 @@ void startSetupMode(const provisioning::Credentials* previous) {
     // Heap, only in setup mode: normal operation does not pay its RAM.
     gPortal = new provisioning::SetupPortal(options, gCredentialStore);
     gPortal->begin();
+
+    if (gConfig.deepSleep) {
+        // The saved Wi-Fi hint and AirMonitor address belong to the old
+        // settings: the new ones start without them.
+        gRtc.clear();
+        gRtc.save();
+        LOG_INFO("Modalita' configurazione: deep sleep sospeso fino al salvataggio delle impostazioni");
+    }
 }
 
 provisioning::PendingConnection::Link linkState() {
@@ -150,6 +162,9 @@ void scanI2cBus() {
 
 // Saves what the next wake-up needs and deep sleeps for `seconds`.
 void goToSleep(uint32_t seconds) {
+    if (gPortal != nullptr || gCredentialsPending) {
+        return; // never in setup mode or before the new credentials connected
+    }
     WifiConnection::Hint hint;
     if (gWifi.currentHint(hint)) {
         gRtc.wifiChannel = hint.channel;
@@ -179,7 +194,13 @@ void goToSleep(uint32_t seconds) {
 // next send, with back-off after consecutive failures.
 void manageDeepSleep(uint32_t now) {
     using domain::business::sleepSeconds;
-    if (!gConfig.deepSleep || gCredentialsPending) {
+    if (!gConfig.deepSleep) {
+        return;
+    }
+    if (gPortal != nullptr) {
+        return; // setup mode (/login): awake until the settings are saved
+    }
+    if (gCredentialsPending) {
         return; // new credentials: first the connection check (PendingConnection)
     }
     // Fast connection that does not come: the hint may be stale.
@@ -331,12 +352,15 @@ void loop() {
     }
 
     // Reset button: held for 5 s erases the credentials; the LED blinks
-    // 5 times to confirm, then the sensor restarts once it is released.
+    // 5 times to confirm (not with deep sleep: GPIO16 is tied to RST, the
+    // confirmation is the log only), then the sensor restarts once it is
+    // released.
     if (gResetButton.update(now)) {
         LOG_WARN("Tasto reset tenuto premuto: cancello le credenziali");
         if (gCredentialStore.clear()) {
             gStatusLed.blink(5);
-            LOG_WARN("Credenziali cancellate: rilascia il tasto, riavvio in modalita' configurazione");
+            LOG_WARN("Credenziali cancellate%s: rilascia il tasto, riavvio in modalita' configurazione",
+                     gStatusLed.enabled() ? "" : " (LED disattivato: GPIO16 collegato a RST per il deep sleep)");
             gResetButton.waitForRelease(10000);
             delay(100);
             ESP.restart();

@@ -89,8 +89,9 @@ Built with `USE_DEEP_SLEEP=1` (default in `platformio.ini`) the sensor sleeps be
 **Hardware: solder the GPIO16 → RST bridge.** On the WeMos ESP-WROOM-02 18650 board it's the pad
 marked for sleep mode next to the module. The timer wakes the chip by pulling GPIO16 low, and only
 that bridge turns it into a reset. **Without it the sensor goes to sleep and never wakes up**
-(build with `USE_DEEP_SLEEP=0` until it's soldered). The blue LED of this board is on GPIO16: the
-firmware never drives it, because with the bridge that would reset the chip.
+(build with `USE_DEEP_SLEEP=0` until it's soldered). The blue LED of this board is on GPIO16: with
+deep sleep the firmware never drives it, because with the bridge that would reset the chip (see
+[Reset the settings](#reset-the-settings)).
 
 To keep the time awake short (~1–2 s instead of 3–5 s), the RTC memory keeps between wake-ups the
 Wi-Fi channel and BSSID (connection without scan) and the AirMonitor address found through mDNS.
@@ -100,6 +101,13 @@ off, router off) the retry delay doubles each time: 5, 10, 20, 40 min, then once
 
 After **power-on or the RST button** the sensor stays awake **30 s** before the first sleep: time
 to read the serial log and to hold FLASH for the reset (see [Reset the settings](#reset-the-settings)).
+
+**No deep sleep during the setup.** In setup mode (access point `surface-sensor-setup`, page
+`/login`) the sensor stays awake until the settings are saved, and after saving it stays awake until
+the new credentials have connected (or fail and bring the setup page back). Deep sleep starts only
+after the first successful connection. Entering setup mode also forgets the Wi-Fi hint and the
+AirMonitor address kept for the old settings. Note that on battery the setup access point keeps the
+sensor fully awake: complete the setup soon, or turn the board off with its switch.
 
 AirMonitor receives `"interval": 3600` (its maximum): the values turn stale after 3 missed hours.
 
@@ -204,9 +212,15 @@ With deep sleep the sensor is asleep almost all the time: first press and releas
 within 30 s (after about one second, not while RST is pressed), hold FLASH.
 
 Hold the **FLASH/BOOT** button (GPIO0) for **5 seconds** while the sensor is running: the settings
-are erased, the on-board LED (GPIO2) **blinks 5 times** to confirm, and the sensor restarts with
-the setup access point as soon as you release the button. A shorter press does nothing. The LED
+are erased, the blue on-board LED (GPIO16) **blinks 5 times** to confirm, and the sensor restarts
+with the setup access point as soon as you release the button. A shorter press does nothing. The LED
 pin is `statusLedPin` in `AppConfig.h`.
+
+**With deep sleep the LED doesn't blink**: GPIO16 is tied to RST by the sleep bridge, and lighting
+the LED (GPIO16 low) would reset the chip while FLASH is still held, starting the bootloader. The
+confirmation is then only on the serial log ("Credenziali cancellate"); after releasing FLASH the
+setup access point `surface-sensor-setup` appears. Without deep sleep (`USE_DEEP_SLEEP=0`) the LED
+blinks, as long as the bridge isn't soldered.
 
 - Don't hold it while powering on or pressing RST: GPIO0 low at boot starts the flash bootloader.
 - The RST button can't be used: while it's pressed the chip is held in reset.

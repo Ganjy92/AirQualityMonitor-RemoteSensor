@@ -63,11 +63,15 @@ struct AppConfig {
     uint32_t resetHoldMs = 5000;
 
     // On-board LED: blinks 5 times to confirm the credentials reset.
-    // GPIO2, on when LOW. NEVER GPIO16 on the WeMos 18650 board: its blue
-    // LED is on GPIO16, which the deep sleep bridge ties to RST (driving it
-    // low resets the chip).
-    uint8_t statusLedPin = 2;
+    // GPIO16 = the blue LED of the WeMos ESP-WROOM-02 18650 board, on when
+    // LOW. With deep sleep GPIO16 is tied to RST by the sleep bridge:
+    // driving it LOW would reset the chip (and, with FLASH still held,
+    // start the bootloader). So with deep sleep the LED is never driven and
+    // the reset is confirmed only on the serial log. With USE_DEEP_SLEEP=0
+    // it blinks, as long as the bridge is not soldered.
+    uint8_t statusLedPin = 16;
     bool statusLedActiveLow = true;
+    bool statusLedEnabled = USE_DEEP_SLEEP == 0;
 
     // Name and unit of the value shown on the AirMonitor dashboard.
     const char* sensorName = "Temp. superficie";

@@ -11,11 +11,17 @@ All notable changes to the Remote Surface Sensor. Details on each feature are in
   sensor sleeps in between. Wi-Fi channel/BSSID and the AirMonitor address kept in RTC memory for a
   fast connection; back to sleep if Wi-Fi doesn't connect within 20 s; retry delay doubling after
   consecutive failures (5 min up to 1 h); awake 30 s after power-on/RST for the FLASH reset.
+- No deep sleep in setup mode (`/login`) nor while new credentials are being checked: it starts only
+  after the first successful connection. Entering setup mode clears the RTC state (Wi-Fi hint and
+  AirMonitor address of the old settings).
 - Unit test for the sleep delays (`SleepPlanner.h`).
 
 ### Changed
 
 - Send interval 3600 s and retry delay 300 s with deep sleep (60 s / 10 s without).
+- Status LED on GPIO16 (the blue LED of the WeMos ESP-WROOM-02 18650 board) instead of GPIO2. With
+  deep sleep it is never driven (GPIO16 is tied to RST by the sleep bridge: lighting it would reset
+  the chip into the bootloader while FLASH is held); the reset is confirmed on the serial log.
 
 ## Branch `feature/sht31`
 
