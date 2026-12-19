@@ -36,7 +36,8 @@ startup the firmware keeps running and tries again at every cycle (nothing is se
 On first boot the sensor has no settings: it starts its own access point for the setup
 (see [First setup](#first-setup)). Once configured it works as a normal Wi-Fi station.
 
-Every 60 s (only while Wi-Fi is connected):
+Once an hour (deep sleep in between, see [Low power](#low-power-deep-sleep); every 60 s with
+`USE_DEEP_SLEEP=0`), only while Wi-Fi is connected:
 
 1. reads the surface temperature and humidity;
 2. sends them to AirMonitor:
@@ -55,9 +56,9 @@ Every 60 s (only while Wi-Fi is connected):
 | Outcome | What happens |
 |---|---|
 | `200` | Next send after the interval |
-| Network error, timeout, `5xx` (e.g. `507` no free slot) | Retry after 10 s |
+| Network error, timeout, `5xx` (e.g. `507` no free slot) | Retry after 5 min, then 10, 20, 40 min, then hourly (10 s without deep sleep) |
 | `400`/`413` (payload refused), `401` (wrong API key) | Configuration problem: no fast retry, next attempt after the interval |
-| Sensor error | Nothing is sent, retry after 10 s |
+| Sensor error | Nothing is sent, retry as for a network error |
 
 Device id, value name, unit and tag are checked against the AirMonitor rules before sending.
 
@@ -76,6 +77,39 @@ condensation risk on the real wall temperature. Only one device per metric can b
   `humidityName = ""` sends the temperature only.
 
 ---
+
+## Low power (deep sleep)
+
+Built with `USE_DEEP_SLEEP=1` (default in `platformio.ini`) the sensor sleeps between two sends:
+
+1. the RTC timer wakes it (a full restart);
+2. it connects to Wi-Fi, reads the SHT31 and sends;
+3. it deep sleeps until the next send: 1 hour, or the retry delay after an error.
+
+**Hardware: solder the GPIO16 → RST bridge.** On the WeMos ESP-WROOM-02 18650 board it's the pad
+marked for sleep mode next to the module. The timer wakes the chip by pulling GPIO16 low, and only
+that bridge turns it into a reset. **Without it the sensor goes to sleep and never wakes up**
+(build with `USE_DEEP_SLEEP=0` until it's soldered). The blue LED of this board is on GPIO16: the
+firmware never drives it, because with the bridge that would reset the chip.
+
+To keep the time awake short (~1–2 s instead of 3–5 s), the RTC memory keeps between wake-ups the
+Wi-Fi channel and BSSID (connection without scan) and the AirMonitor address found through mDNS.
+If the fast connection doesn't come within 5 s, a normal one starts; if Wi-Fi doesn't connect
+within 20 s the sensor goes back to sleep and retries later. After consecutive failures (AirMonitor
+off, router off) the retry delay doubles each time: 5, 10, 20, 40 min, then once an hour.
+
+After **power-on or the RST button** the sensor stays awake **30 s** before the first sleep: time
+to read the serial log and to hold FLASH for the reset (see [Reset the settings](#reset-the-settings)).
+
+AirMonitor receives `"interval": 3600` (its maximum): the values turn stale after 3 missed hours.
+
+Settings in `AppConfig.h`: `sendIntervalSeconds`, `retryDelaySeconds`, `awakeAfterResetMs`,
+`maxAwakeMs`, `wifiHintTimeoutMs`.
+
+**Battery life** depends more on the board than on the firmware: the ESP8266 draws ~20 µA in deep
+sleep, but regulator, charger and LEDs of a development board can draw several mA. Measure the
+current in deep sleep with a multimeter in series with the battery: with ~0.1 mA a 18650 lasts
+well over a year, with 5 mA a few weeks.
 
 ## Project structure
 
@@ -165,6 +199,9 @@ The settings are kept as JSON in the ESP8266 **EEPROM sector**: they survive fir
 are removed only by the reset button or a full flash erase (`pio run -t erase`).
 
 ### Reset the settings
+
+With deep sleep the sensor is asleep almost all the time: first press and release **RST**, then,
+within 30 s (after about one second, not while RST is pressed), hold FLASH.
 
 Hold the **FLASH/BOOT** button (GPIO0) for **5 seconds** while the sensor is running: the settings
 are erased, the on-board LED (GPIO2) **blinks 5 times** to confirm, and the sensor restarts with

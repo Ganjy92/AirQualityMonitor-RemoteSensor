@@ -3,7 +3,21 @@
 All notable changes to the Remote Surface Sensor. Details on each feature are in the
 [README](README.md).
 
-## [Unreleased] — branch `feature/sht31`
+## [Unreleased] — branch `feature/deepSleep`
+
+### Added
+
+- **Deep sleep** (`USE_DEEP_SLEEP=1`, requires the GPIO16 → RST bridge): one send an hour, the
+  sensor sleeps in between. Wi-Fi channel/BSSID and the AirMonitor address kept in RTC memory for a
+  fast connection; back to sleep if Wi-Fi doesn't connect within 20 s; retry delay doubling after
+  consecutive failures (5 min up to 1 h); awake 30 s after power-on/RST for the FLASH reset.
+- Unit test for the sleep delays (`SleepPlanner.h`).
+
+### Changed
+
+- Send interval 3600 s and retry delay 300 s with deep sleep (60 s / 10 s without).
+
+## Branch `feature/sht31`
 
 ### Added
 

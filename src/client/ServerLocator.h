@@ -33,6 +33,19 @@ class ServerLocator {
     // Forget the cached address: the next locate() queries mDNS again.
     void invalidate() { mCached = false; }
 
+    // Deep sleep: the mDNS answer kept across wake-ups (RtcState).
+    bool cached(IPAddress& ip, uint16_t& port) const {
+        if (!mCached) return false;
+        ip = mCachedIp;
+        port = mCachedPort;
+        return true;
+    }
+    void seed(const IPAddress& ip, uint16_t port) {
+        mCachedIp = ip;
+        mCachedPort = port;
+        mCached = ip.isSet() && port != 0;
+    }
+
     // Call every loop (keeps the mDNS responder running).
     void update();
 

@@ -7,6 +7,7 @@
 #include "AppConfig.h"
 #include "client/JsonMapper.h"
 #include "domain/business/Business.h"
+#include "domain/business/SleepPlanner.h"
 #include "client/ServerAddress.h"
 #include "provisioning/Credentials.h"
 #include "provisioning/CredentialsJson.h"
@@ -162,6 +163,21 @@ void test_sht31_codec() {
     frame[5] ^= 0x01;
     frame[1] ^= 0x01;
     TEST_ASSERT_FALSE(sht::decode(frame, t, rh));
+}
+
+void test_sleep_planner() {
+    // Success: the planned delay as is (even above the cap: it is the interval).
+    TEST_ASSERT_EQUAL_UINT32(3600, sleepSeconds(3600, 0, 3600));
+    TEST_ASSERT_EQUAL_UINT32(3570, sleepSeconds(3570, 0, 3600));
+    // Failures: retry delay, then doubled at each one, capped to the interval.
+    TEST_ASSERT_EQUAL_UINT32(300, sleepSeconds(300, 1, 3600));
+    TEST_ASSERT_EQUAL_UINT32(600, sleepSeconds(300, 2, 3600));
+    TEST_ASSERT_EQUAL_UINT32(1200, sleepSeconds(300, 3, 3600));
+    TEST_ASSERT_EQUAL_UINT32(2400, sleepSeconds(300, 4, 3600));
+    TEST_ASSERT_EQUAL_UINT32(3600, sleepSeconds(300, 5, 3600));
+    TEST_ASSERT_EQUAL_UINT32(3600, sleepSeconds(300, 255, 3600)); // no overflow
+    // Never 0.
+    TEST_ASSERT_EQUAL_UINT32(1, sleepSeconds(0, 0, 3600));
 }
 
 void test_retry_on_transient_errors_only() {
@@ -571,6 +587,7 @@ int main(int, char**) {
     RUN_TEST(test_first_cycle_and_schedule);
     RUN_TEST(test_humidity_sent_when_measured);
     RUN_TEST(test_sht31_codec);
+    RUN_TEST(test_sleep_planner);
     RUN_TEST(test_retry_on_transient_errors_only);
     RUN_TEST(test_sensor_error_is_not_sent);
     RUN_TEST(test_invalid_configuration_is_not_sent);
