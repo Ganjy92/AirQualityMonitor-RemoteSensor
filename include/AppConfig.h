@@ -56,8 +56,10 @@ struct AppConfig {
     uint32_t resetHoldMs = 5000;
 
     // On-board LED: blinks 5 times to confirm the credentials reset.
-    // GPIO2 = the LED of the ESP-12 / ESP-WROOM-02 module, on when LOW.
-    uint8_t statusLedPin = 2;
+    // GPIO16 = the blue LED of the WeMos ESP-WROOM-02 18650 board, on when
+    // LOW. Do not solder the deep sleep bridge (GPIO16 -> RST) with this
+    // firmware: driving GPIO16 LOW would then reset the chip.
+    uint8_t statusLedPin = 16;
     bool statusLedActiveLow = true;
 
     // Name and unit of the value shown on the AirMonitor dashboard.

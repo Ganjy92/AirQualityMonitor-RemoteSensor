@@ -5,8 +5,8 @@
 namespace surfacesensor::provisioning {
 
 // StatusLed: the on-board LED, used for short confirmations (e.g. 5 blinks
-// when the credentials are erased). On ESP-12 / ESP-WROOM-02 boards it is
-// on GPIO2 and lights up when the pin is LOW.
+// when the credentials are erased). Pin and polarity in AppConfig (GPIO16,
+// on when LOW, on the WeMos ESP-WROOM-02 18650 board).
 class StatusLed {
   public:
     StatusLed(uint8_t pin, bool activeLow) : mPin(pin), mActiveLow(activeLow) {}

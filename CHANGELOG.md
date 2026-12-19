@@ -18,6 +18,7 @@ All notable changes to the Remote Surface Sensor. Details on each feature are in
 
 ### Changed
 
+- Status LED on GPIO16 (the blue LED of the WeMos ESP-WROOM-02 18650 board) instead of GPIO2.
 - `ISurfaceSensor::read()` fills a `SurfaceReading` (temperature + optional humidity).
 
 ### Removed

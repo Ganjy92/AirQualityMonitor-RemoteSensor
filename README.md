@@ -167,9 +167,10 @@ are removed only by the reset button or a full flash erase (`pio run -t erase`).
 ### Reset the settings
 
 Hold the **FLASH/BOOT** button (GPIO0) for **5 seconds** while the sensor is running: the settings
-are erased, the on-board LED (GPIO2) **blinks 5 times** to confirm, and the sensor restarts with
-the setup access point as soon as you release the button. A shorter press does nothing. The LED
-pin is `statusLedPin` in `AppConfig.h`.
+are erased, the blue on-board LED (GPIO16) **blinks 5 times** to confirm, and the sensor restarts
+with the setup access point as soon as you release the button. A shorter press does nothing. The LED
+pin is `statusLedPin` in `AppConfig.h`. Don't solder the deep sleep bridge (GPIO16 → RST) with this
+firmware: driving GPIO16 would reset the chip.
 
 - Don't hold it while powering on or pressing RST: GPIO0 low at boot starts the flash bootloader.
 - The RST button can't be used: while it's pressed the chip is held in reset.
