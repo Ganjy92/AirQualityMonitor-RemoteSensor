@@ -1,12 +1,33 @@
 # Remote Surface Sensor
 
-Wall surface temperature sensor based on an **ESP-WROOM-02 (ESP8266)**. It measures the surface
-temperature and sends it to **AirMonitor** through its remote sensor API (`POST /api/v1/remote`),
+Wall surface sensor based on an **ESP-WROOM-02 (ESP8266)** and a **Sensirion SHT31-D**. It measures
+the surface temperature and humidity and sends them to **AirMonitor** through its remote sensor API (`POST /api/v1/remote`),
 where it appears on the dashboard as a remote card. The value is tagged `surfaceTemperature`, so on
 the AirMonitor dashboard the sensor can be promoted to **wall surface temperature** for the mold and
 condensation risk (see [Tag](#tag-wall-surface-temperature)).
 
-> For now the sensor is **simulated**: random values between 10 and 14 °C.
+The humidity is tagged `surfaceHumidity`: promoted too, the mold risk uses the humidity measured
+at the wall instead of calculating it.
+
+## Wiring
+
+The SHT31-D breakout is on the I2C bus, with the same pins as AirMonitor:
+
+| SHT31-D | ESP-WROOM-02 |
+|---|---|
+| VIN | 3V3 |
+| GND | GND |
+| SDA | GPIO4 (D2) |
+| SCL | GPIO5 (D1) |
+| ADDR | unconnected / GND → `0x44`, 3V3 → `0x45` (both are detected) |
+
+The breakout has its own pull-up resistors. At startup the serial monitor lists the devices found
+on the bus and the address of the SHT31. Pins and bus speed are `i2cSdaPin`, `i2cSclPin` and
+`i2cClockHz` in `AppConfig.h`.
+
+The sensor runs one single-shot measurement per cycle (high repeatability, ~15 ms), with CRC check
+on every value; after 3 failed reads in a row it is reset and detected again. If it is missing at
+startup the firmware keeps running and tries again at every cycle (nothing is sent meanwhile).
 
 ---
 
@@ -17,14 +38,17 @@ On first boot the sensor has no settings: it starts its own access point for the
 
 Every 60 s (only while Wi-Fi is connected):
 
-1. reads the surface temperature;
-2. sends it to AirMonitor:
+1. reads the surface temperature and humidity;
+2. sends them to AirMonitor:
 
 ```json
 {
   "device": "muro-surface",
   "interval": 60,
-  "sensors": [ { "name": "Temp. superficie", "value": 12.34, "unit": "°C", "tag": "surfaceTemperature" } ]
+  "sensors": [
+    { "name": "Temp. superficie", "value": 12.34, "unit": "°C", "tag": "surfaceTemperature" },
+    { "name": "Umid. superficie", "value": 78.5, "unit": "%", "tag": "surfaceHumidity" }
+  ]
 }
 ```
 
@@ -47,8 +71,9 @@ condensation risk on the real wall temperature. Only one device per metric can b
 - `sensorTag` in `include/AppConfig.h` (default `surfaceTemperature`); `""` sends an untagged,
   generic value.
 - A tag is a metric key of AirMonitor (1–23 letters/digits): an unknown one is refused with `400`.
-- A device sending several values tags each with a different key, e.g. a probe that also measures
-  the humidity at the wall would send its second value with `surfaceHumidity`.
+- The humidity is sent as a second value with `humidityTag` (default `surfaceHumidity`): drag it onto
+  **Umidità superficie muro** to have the mold risk use the measured wall humidity.
+  `humidityName = ""` sends the temperature only.
 
 ---
 
@@ -56,7 +81,7 @@ condensation risk on the real wall temperature. Only one device per metric can b
 
 ```
 include/
-  AppConfig.h           Configuration (interval, value name, mock range, reset button, ...)
+  AppConfig.h           Configuration (interval, value names, I2C pins, reset button, ...)
   Secrets.example.h     Build-time secrets: setup access point password (copy to Secrets.h)
 src/
   main.cpp              Wiring of the layers and main loop
@@ -66,7 +91,8 @@ src/
                         ports ISurfaceSensor and IRemoteClient, business model
   client/               HttpRemoteClient (IRemoteClient over HTTP), JsonMapper,
                         ServerLocator + ServerAddress (find AirMonitor: mDNS name, IP or DNS)
-  sensors/              Sensor drivers (today: MockSurfaceSensor)
+  sensors/              Sensor drivers: Sht31 (I2C) and Sht31Codec (CRC and conversions,
+                        unit tested)
   platform/             Wi-Fi connection, logging
   provisioning/         Credentials (validation, JSON, EEPROM store), setup access point
                         and page (SetupPortal), reset button
@@ -102,7 +128,7 @@ Optional: to change the password of the setup access point, copy `include/Secret
 Constants from older versions (`kWifiSsid`, `kWifiPassword`, `kServerHost`, `kServerPort`, `kApiKey`)
 are ignored and can be deleted.
 
-Other settings (value name and unit, interval, retry delay, mock range, reset button pin) are in
+Other settings (value names and units, interval, retry delay, I2C pins, reset button pin) are in
 `AppConfig.h`.
 
 ### First setup
@@ -150,10 +176,10 @@ pin is `statusLedPin` in `AppConfig.h`.
 - If your board has no button on GPIO0, wire one between GPIO0 and GND, or set `resetButtonPin`
   in `AppConfig.h` to another free pin (internal pull-up, pressed = LOW).
 
-### Real sensor
+### Another sensor
 
-Implement `domain::business::ISurfaceSensor` in `src/sensors/` (e.g. a DS18B20 stuck to the wall),
-create it in `main.cpp` instead of `MockSurfaceSensor` and build with `USE_MOCK_SENSOR=0`.
+Implement `domain::business::ISurfaceSensor` in `src/sensors/` (fill `humidityPct` only if it
+measures humidity, NAN otherwise) and create it in `main.cpp` instead of `Sht31`.
 
 ---
 

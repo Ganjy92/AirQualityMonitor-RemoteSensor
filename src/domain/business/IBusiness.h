@@ -24,8 +24,8 @@ struct SendStatus {
     uint32_t nextAttemptMs = 0; // millis() of the next cycle
 };
 
-// IBusiness: what the firmware does. Read the surface temperature and send
-// it to AirMonitor, on schedule, with retries on transient errors.
+// IBusiness: what the firmware does. Read the surface temperature (and
+// humidity) and send it to AirMonitor, on schedule, with retries on transient errors.
 class IBusiness {
   public:
     virtual ~IBusiness() = default;
